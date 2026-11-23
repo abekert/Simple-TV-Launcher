@@ -2159,13 +2159,17 @@ public class MainActivity extends Activity {
         inputTiles.clear();
         GlassView restoreFocus = null;
         if (prefs.showInputsRow()) {
-            for (Inputs.Entry input : Inputs.list(this)) {
+            List<Inputs.Entry> inputs = Inputs.list(this);
+            boolean showSubtitles = inputs.stream().anyMatch(entry -> entry.subtitle != null);
+            for (Inputs.Entry input : inputs) {
                 final String id = input.id;
                 String label = input.label;
                 GlassView tile = glass(22 * s, input.kind, label);
                 tile.title = label;
-                tile.setContentDescription(label);
-                if (prefs.dimInactiveInputs() && isInactiveInput(input.port)) tile.iconColor = 0x78FFFFFF;
+                String subtitle = input.subtitle;
+                tile.subtitle = showSubtitles ? (subtitle == null ? "" : subtitle) : null;
+                tile.setContentDescription(subtitle == null ? label : label + ", " + subtitle);
+                tile.dim = prefs.dimInactiveInputs() && isInactiveInput(input.port);
                 tile.setTag(id);
                 tile.frosted = true;
                 tile.setOnClickListener(v -> openInput(id));
@@ -2190,15 +2194,10 @@ public class MainActivity extends Activity {
     private boolean isInactiveInput(String inputId) {
         android.media.tv.TvInputManager manager = observedInputManager;
         if (manager == null) return false;
-        // A CEC device can report a different state from the physical HDMI port.
-        String parentId = input.getParentId();
-        String id = parentId != null && manager.getTvInputInfo(parentId) != null ? parentId : input.getId();
         try {
-            int state = manager.getInputState(id);
-            return state == android.media.tv.TvInputManager.INPUT_STATE_CONNECTED_STANDBY
-                    || state == android.media.tv.TvInputManager.INPUT_STATE_DISCONNECTED;
-        } catch (IllegalArgumentException e) {
-            return false; // The input may have disappeared while the row was being built.
+            return manager.getInputState(inputId) != android.media.tv.TvInputManager.INPUT_STATE_CONNECTED;
+        } catch (IllegalArgumentException | SecurityException ignored) {
+            return false;
         }
     }
 
