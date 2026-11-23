@@ -351,6 +351,9 @@ public class Prefs {
     public boolean showInputsRow() { return sp.getBoolean("showInputsRow", false); }
     public void setShowInputsRow(boolean v) { sp.edit().putBoolean("showInputsRow", v).apply(); }
 
+    public boolean dimInactiveInputs() { return sp.getBoolean("dimInactiveInputs", true); }
+    public void setDimInactiveInputs(boolean v) { sp.edit().putBoolean("dimInactiveInputs", v).apply(); }
+
     private static long hdmiAt;
     private static boolean hdmiVal;
 
