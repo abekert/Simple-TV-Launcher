@@ -933,7 +933,7 @@ public class MainActivity extends Activity {
         btnLauncher.setOnClickListener(v -> onPanelTile(2));
         btnSearch.title = L.t("Поиск");
         btnSearch.setOnClickListener(v -> onSearchClick(false));
-        btnSource.title = L.t("Источник сигнала");
+        btnSource.title = L.t("Входы");
         btnSource.setOnClickListener(v -> pickSource());
         btnVpn.setOnClickListener(v -> onVpnClick());
         btnGear.title = L.t("Настройки системы");
@@ -1138,7 +1138,7 @@ public class MainActivity extends Activity {
         appsHdr.fine();
         appsHdr.setLetterSpacing(0.2f);
         placeC(appsHdr, mx, gridTop() - pad - 48 * s, W - 2 * mx, 36 * s);
-        inputsHdr = UI.style(new OutlineText(this), L.t("Источник сигнала").toUpperCase(L.locale()), 21 * s, 0x99FFFFFF, GlassView.MED, true);
+        inputsHdr = UI.style(new OutlineText(this), L.t("Входы").toUpperCase(L.locale()), 21 * s, 0x99FFFFFF, GlassView.MED, true);
         inputsHdr.fine();
         inputsHdr.setLetterSpacing(0.2f);
         inputsHdr.setVisibility(View.GONE);
@@ -2233,7 +2233,7 @@ public class MainActivity extends Activity {
         if (openSystemSourcePanel()) return;
         final List<Inputs.Entry> inputs = Inputs.list(this);
         if (inputs.isEmpty()) {
-            android.widget.Toast.makeText(this, L.t("Источники сигнала не найдены"), android.widget.Toast.LENGTH_SHORT).show();
+            android.widget.Toast.makeText(this, L.t("Входы не найдены"), android.widget.Toast.LENGTH_SHORT).show();
             return;
         }
         String[] names = new String[inputs.size()];
@@ -2242,7 +2242,7 @@ public class MainActivity extends Activity {
             names[i] = inputs.get(i).label;
             kinds[i] = inputs.get(i).kind;
         }
-        show(GlassDialog.menuIcons(this, L.t("Источник сигнала"), names, kinds, i -> openInput(inputs.get(i).id)));
+        show(GlassDialog.menuIcons(this, L.t("Входы"), names, kinds, i -> openInput(inputs.get(i).id)));
     }
 
     // ------------------------------------------------------------ погода
