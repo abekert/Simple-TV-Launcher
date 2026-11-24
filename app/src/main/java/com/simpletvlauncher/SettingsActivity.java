@@ -150,9 +150,9 @@ public class SettingsActivity extends Activity {
         toggle(L.t("Отображать подписи категорий"), prefs::showHdrs, prefs::setShowHdrs);
         divider();
         toggle(L.t("Кнопка поиска"), prefs::showSearchBtn, prefs::setShowSearchBtn);
-        toggle(L.t("Кнопка «Входы»"), prefs::showSourceBtn, prefs::setShowSourceBtn);
-        toggle(L.t("Показывать входы на главном экране"), prefs::showInputsRow, prefs::setShowInputsRow);
-        toggle(L.t("Приглушать неактивные входы"), prefs::dimInactiveInputs, prefs::setDimInactiveInputs);
+        toggle(L.t("Кнопка выбора источника сигнала"), prefs::showSourceBtn, prefs::setShowSourceBtn);
+        toggle(L.t("Ряд источников сигнала на главном экране"), prefs::showInputsRow, prefs::setShowInputsRow);
+        toggle(L.t("Приглушать неактивные источники сигнала"), prefs::dimInactiveInputs, prefs::setDimInactiveInputs);
         toggle(L.t("Значок VPN"), prefs::showVpnBtn, prefs::setShowVpnBtn);
         toggle(L.t("Значок сети"), prefs::showNetBtn, prefs::setShowNetBtn);
         toggle(L.t("Шестерня системных настроек"), prefs::showGearBtn, prefs::setShowGearBtn);
