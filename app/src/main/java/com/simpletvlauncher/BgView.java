@@ -464,8 +464,8 @@ public class BgView extends View {
 
         GradientDrift(int w, int h) {
             int bw = Math.max(8, w / DOWN), bh = Math.max(8, h / DOWN);
-            upper = new DriftGlow(bakeGlow(bw, bh, upperGlow(bw, bh)), 52_000, 0.065f, 0.04f, -0.04f, -0.025f);
-            lower = new DriftGlow(bakeGlow(bw, bh, lowerGlow(bw, bh)), 71_000, -0.065f, -0.04f, 0.04f, 0.015f);
+            upper = new DriftGlow(bakeGlow(bw, bh, upperGlow(bw, bh)), 52_000, 29_000, 0.065f, 0.04f, -0.04f, -0.025f);
+            lower = new DriftGlow(bakeGlow(bw, bh, lowerGlow(bw, bh)), 71_000, 43_000, -0.065f, -0.04f, 0.04f, 0.015f);
         }
 
         void setRunning(boolean running) {
@@ -488,7 +488,6 @@ public class BgView extends View {
         void draw(Canvas c, int w, int h) {
             long time = elapsed + (startedAt >= 0 ? SystemClock.uptimeMillis() - startedAt : 0);
             c.drawColor(accent);
-            p.setAlpha(255);
             upper.draw(c, p, bounds, w, h, time);
             lower.draw(c, p, bounds, w, h, time);
             int strength = prefs.vignette(true);
@@ -513,12 +512,15 @@ public class BgView extends View {
         // Extend each texture by 7% on all sides so it covers the viewport throughout its path.
         private static final float OVERSCAN = 0.07f;
         private final Bitmap bitmap;
-        private final long period;
+        private static final int MIN_GLOW_ALPHA = 209;
+        private final long period, brightnessPeriod;
         private final float firstX, firstY, secondX, secondY;
 
-        DriftGlow(Bitmap bitmap, long period, float firstX, float firstY, float secondX, float secondY) {
+        DriftGlow(Bitmap bitmap, long period, long brightnessPeriod,
+                float firstX, float firstY, float secondX, float secondY) {
             this.bitmap = bitmap;
             this.period = period;
+            this.brightnessPeriod = brightnessPeriod;
             this.firstX = firstX;
             this.firstY = firstY;
             this.secondX = secondX;
@@ -531,6 +533,9 @@ public class BgView extends View {
             float y = offset(progress, firstY, secondY);
             bounds.set(w * (x - OVERSCAN), h * (y - OVERSCAN),
                     w * (1 + x + OVERSCAN), h * (1 + y + OVERSCAN));
+            float brightness = 1 - 2 * (time % brightnessPeriod) / (float) brightnessPeriod;
+            float easedBrightness = EASE.getInterpolation(Math.abs(brightness));
+            paint.setAlpha(MIN_GLOW_ALPHA + Math.round((255 - MIN_GLOW_ALPHA) * easedBrightness));
             c.drawBitmap(bitmap, null, bounds, paint);
         }
 
