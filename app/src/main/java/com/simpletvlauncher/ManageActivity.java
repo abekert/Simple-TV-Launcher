@@ -91,6 +91,10 @@ public class ManageActivity extends Activity {
         registerReceiver(pkgChanged, f);
     }
 
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) {
+        return ListCycle.key(col, e, false) || super.dispatchKeyEvent(e);
+    }
+
     private int tgt;                // положение прокрутки, к которому идёт список (начало какой-нибудь строки)
     private int first;              // номер строки, с которой начинается видимая часть списка
     private String lastPkg;         // приложение, на котором стоял фокус (чтобы вернуть его после перестройки списка)
@@ -361,6 +365,17 @@ public class ManageActivity extends Activity {
         else Parental.createPin(this, prefs, lockIt).show();
     }
 
+    /** Своё имя приложения. Пустое поле (или прежнее название) возвращает название, с которым приложение установлено. */
+    private void rename(final AppRepo.AppItem a) {
+        GlassDialog.input(this, L.t("Задать пользовательское имя"), a.original, a.label, text -> {
+            String name = text.replaceAll("\\s+", " ").trim();
+            if (name.length() > 60) name = name.substring(0, 60).trim();
+            prefs.setAppName(a.pkg, name.equals(a.original) ? "" : name);
+            lastPkg = a.pkg;        // имя меняет место в алфавитном списке — фокус уходит следом за приложением
+            reload.run();
+        }).show();
+    }
+
     private void menu(final GlassView r, final AppRepo.AppItem a) {
         boolean hid = prefs.hidden().contains(a.pkg);
         boolean lk = prefs.isLocked(a.pkg);
@@ -372,6 +387,7 @@ public class ManageActivity extends Activity {
                 fv ? L.t("Убрать из избранного") : L.t("В избранное"),
                 lk ? L.t("Снять защиту PIN-кодом") : L.t("Защитить PIN-кодом"), L.t("Удалить"), L.t("О приложении")};
         for (int k = 0; k < base.length; k++) {
+            if (k == 3) { its.add(L.t("Задать пользовательское имя")); ids.add(12); }
             its.add(base[k]); ids.add(k);
             if (k == 2 && fv) {
                 int pos = fl.indexOf(a.pkg);
@@ -389,6 +405,7 @@ public class ManageActivity extends Activity {
                 case 5: UI.start(this, new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + a.pkg))); break;
                 case 10: moveFav(a, -1); break;
                 case 11: moveFav(a, 1); break;
+                case 12: rename(a); break;
             }
         }).show();
     }

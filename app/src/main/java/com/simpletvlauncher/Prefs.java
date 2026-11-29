@@ -133,6 +133,9 @@ public class Prefs {
     /** Переход по кругу внутри ряда: с последней плитки вправо — на первую, с первой влево — на последнюю. */
     public boolean cycle() { return sp.getBoolean("cycle", false); }
     public void setCycle(boolean v) { sp.edit().putBoolean("cycle", v).apply(); }
+    /** Вертикальные списки (настройки, «Все приложения», меню) прокручиваются по кругу. */
+    public boolean cycleLists() { return sp.getBoolean("cycleLists", false); }
+    public void setCycleLists(boolean v) { sp.edit().putBoolean("cycleLists", v).apply(); }
     /** Анимации в стиле tvOS («жидкое стекло» за выделением на всех экранах). */
     public boolean liquid() { return sp.getBoolean("liquid", false); }
     /** Свечение плитки с этими анимациями несовместимо: включение одного выключает другое. */
@@ -170,6 +173,26 @@ public class Prefs {
     public void setTileShape(int v) { sp.edit().putInt("tileShape", v).apply(); }
 
     /** Избранные приложения («Все приложения» показывает их первыми): пакеты в порядке пользователя. */
+    /** Имена, которые пользователь задал приложениям сам: пакет → имя (хранятся одной строкой JSON и попадают в резервную копию). */
+    public String appNamesRaw() { return sp.getString("appNames", ""); }
+    public java.util.Map<String, String> appNames() {
+        java.util.Map<String, String> res = new java.util.HashMap<>();
+        try {
+            org.json.JSONObject o = new org.json.JSONObject(appNamesRaw());
+            for (java.util.Iterator<String> it = o.keys(); it.hasNext(); ) {
+                String k = it.next();
+                res.put(k, o.getString(k));
+            }
+        } catch (org.json.JSONException ignored) {}       // имён ещё не задавали
+        return res;
+    }
+    /** Пустое имя возвращает приложению его собственное. */
+    public void setAppName(String pkg, String name) {
+        java.util.Map<String, String> m = appNames();
+        if (name.isEmpty()) m.remove(pkg); else m.put(pkg, name);
+        sp.edit().putString("appNames", new org.json.JSONObject(m).toString()).apply();
+    }
+
     public List<String> favs() { return split(sp.getString("favs", "")); }
     public void setFavs(List<String> l) { sp.edit().putString("favs", join(l)).apply(); }
 

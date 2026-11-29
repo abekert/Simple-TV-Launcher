@@ -84,6 +84,10 @@ public class BgPickerActivity extends Activity {
         else requestPermissions(new String[]{perm}, REQ_PERM);
     }
 
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) {
+        return ListCycle.key(col, e, false) || super.dispatchKeyEvent(e);
+    }
+
     private void start() { if (folders) loadFolders(); else load(); }
 
     /** Папки внутренней памяти с изображениями и число картинок в каждой. */

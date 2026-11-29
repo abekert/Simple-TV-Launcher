@@ -23,7 +23,8 @@ A lightweight tvOS-style Android TV launcher with a frosted-glass look: app tile
 **Download:** [latest release](https://github.com/J0NGLES/Simple-TV-Launcher/releases/latest) · **Discussion (Russian):** [4PDA](https://4pda.to/forum/index.php?showtopic=1129772)
 
 ## Features
-- App tiles with sorting, hiding, favorites and a configurable grid: tile size (Auto to Huge), grid position (top / center / bottom), fit-width or centered tile alignment, labels on the left / center / right, banner or square-icon tiles, optionally no panel behind apps, optional cyclic navigation within a row
+- App tiles with sorting, hiding, favorites, custom app names and a configurable grid: tile size (Auto to Huge), grid position (top / center / bottom), fit-width or centered tile alignment, labels on the left / center / right, banner or square-icon tiles, optionally no panel behind apps, optional cyclic navigation within a row
+- Optional cyclic vertical scrolling in settings, the "All apps" list and context menus
 - Wallpapers (image, video, gradient), adjustable blur, dimming and saturation, optional glow around the selected tile, optional high-contrast text
 - Online wallpaper catalog from wallhaven.cc with themes; auto-change from a local folder or the online catalog (every 5 minutes at the most often), with a limit on stored downloads and protection for favorite wallpapers
 - The Home button returns the selection to the tile of the app you just left

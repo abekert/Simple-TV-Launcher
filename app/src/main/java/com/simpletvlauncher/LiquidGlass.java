@@ -57,10 +57,21 @@ final class LiquidGlass extends View implements Choreographer.FrameCallback, Vie
     /** Подключить стекло к окну экрана или диалога. Видно оно только при включённых анимациях. */
     static LiquidGlass watch(Window w) {
         ViewGroup host = (ViewGroup) w.getDecorView();
+        // при recreate() Android оставляет прежнее окно: без этого пластины копились бы друг на друге и стекло «пересвечивалось»
+        Object old = host.getTag(R.id.liquid_glass);
+        if (old instanceof LiquidGlass) ((LiquidGlass) old).detach();
         LiquidGlass g = new LiquidGlass(host);
+        host.setTag(R.id.liquid_glass, g);
         host.getOverlay().add(g);
         host.getViewTreeObserver().addOnPreDrawListener(g);
         return g;
+    }
+
+    /** Снять пластину прежнего экрана с окна. */
+    private void detach() {
+        reset();
+        host.getViewTreeObserver().removeOnPreDrawListener(this);
+        host.getOverlay().remove(this);
     }
 
     private LiquidGlass(ViewGroup host) {

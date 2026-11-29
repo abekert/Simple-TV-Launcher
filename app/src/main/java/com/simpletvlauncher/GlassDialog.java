@@ -24,6 +24,14 @@ public class GlassDialog extends Dialog {
 
     private GlassDialog(Context c) { super(c, R.style.GlassDialog); }
 
+    /** Список пунктов или кнопок окна (для циклической прокрутки); у ввода текста и PIN-кода его нет. */
+    private LinearLayout list;
+    private boolean listHasText;
+
+    @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        return ListCycle.key(list, e, listHasText) || super.dispatchKeyEvent(e);
+    }
+
     private static GlassDialog base(Context c, String title, View body, float s, int widthRef) {
         final GlassDialog d = new GlassDialog(c);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -134,6 +142,7 @@ public class GlassDialog extends Dialog {
         LinearLayout holder = new LinearLayout(c);
         holder.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.min(maxH, need)));
         ref[0] = base(c, title, holder, s, Math.max(760, Math.min(1500, title.length() * 21)));     // длинный заголовок — шире окно
+        ref[0].list = col;
         // фокус сразу стоит на нужном пункте, а не «нигде», пока не нажмёшь вниз
         ref[0].setOnShowListener(new android.content.DialogInterface.OnShowListener() {
             @Override public void onShow(android.content.DialogInterface d) {
@@ -171,6 +180,8 @@ public class GlassDialog extends Dialog {
         sv.setClipChildren(false);
         sv.addView(col);
         ref[0] = base(c, title, sv, s, 900);
+        ref[0].list = col;
+        ref[0].listHasText = true;
         ref[0].setOnShowListener(new android.content.DialogInterface.OnShowListener() {
             @Override public void onShow(android.content.DialogInterface d) {
                 View v = col.getChildAt(1);

@@ -31,6 +31,7 @@ public class HomeKeyService extends AccessibilityService {
     private final Handler h = new Handler(Looper.getMainLooper());
     private String fg = "";
     private boolean bootRun, polling;
+    private boolean homeDone;       // текущее нажатие «Домой» уже отработано, пока клавиша опускалась
     private long pollStart;
     private SharedPreferences.OnSharedPreferenceChangeListener prefL;
     private BroadcastReceiver wakeRx;
@@ -122,7 +123,13 @@ public class HomeKeyService extends AccessibilityService {
     @Override protected boolean onKeyEvent(KeyEvent e) {
         if (e.getKeyCode() != KeyEvent.KEYCODE_HOME) { if (polling) setPolling(false); return false; }      // пользователь сам взялся за пульт — не мешаем
         if (!new Prefs(this).homeKey()) return false;         // перехват «Домой» выключен в настройках
-        if (e.getAction() == KeyEvent.ACTION_UP) openHome();
+        // рабочий стол уже на экране — выбор переносится сразу при нажатии, без запуска через систему (он запаздывает)
+        if (e.getAction() == KeyEvent.ACTION_DOWN) {
+            if (e.getRepeatCount() == 0) homeDone = MainActivity.homeIfShown();
+        } else if (e.getAction() == KeyEvent.ACTION_UP) {
+            if (!homeDone) openHome();
+            homeDone = false;
+        }
         return true;        // нажатие поглощаем, чтобы система не открыла свой лаунчер
     }
 }

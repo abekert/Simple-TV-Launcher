@@ -61,7 +61,8 @@ public class MainActivity extends Activity {
     private float fsBuilt;              // размер шрифта, с которым построен экран
     private float tkBuilt;              // размер названия приложения, с которым построен экран
     private int shapeBuilt;       // форма плиток, с которой построен экран
-    private long lastHome = -10000;
+    private long lastHome = -10000, earlyHome = -10000;
+    private static MainActivity onScreen;     // рабочий стол, который сейчас на экране (между onResume и onPause)
     private static final long UNLOCK_MS = 3 * 60 * 1000L;
     private static long unlockUntil;    // общее для всего приложения время, а не число входов: после жеста всё открыто ровно 3 минуты          // «режим для бабушек»: до этого момента меню временно разблокировано
     private final long[] seqT = new long[6];
@@ -312,6 +313,11 @@ public class MainActivity extends Activity {
         f.addDataScheme("package");
         registerReceiver(pkgReceiver, f);
         registerReceiver(screenOnRx, new IntentFilter(Intent.ACTION_SCREEN_ON));
+        try {       // рабочий стол не должен падать из-за прошивки, которая не даёт подписаться: без этого «Домой» работает по-старому
+            IntentFilter home = new IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS);
+            if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(homeKeyRx, home, Context.RECEIVER_NOT_EXPORTED);
+            else registerReceiver(homeKeyRx, home);
+        } catch (Throwable ignored) {}
 
         applyPrefs();
         loadApps();
@@ -358,8 +364,37 @@ public class MainActivity extends Activity {
         @Override public void onReceive(Context c, Intent i) { Wake.wake(c); }
     };
 
+    // Система сообщает о нажатии «Домой» раньше, чем присылает рабочему столу его Intent: на части ТВ тот запаздывает на секунду
+    private final BroadcastReceiver homeKeyRx = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            if (onScreen == MainActivity.this && "homekey".equals(i.getStringExtra("reason"))) homeAtOnce();
+        }
+    };
+
+    /** «Домой», пока рабочий стол уже на экране: отрабатывается на месте, так же быстро, как «Назад». false — стола на экране нет. */
+    static boolean homeIfShown() {
+        MainActivity m = onScreen;
+        if (m == null) return false;
+        m.homeAtOnce();
+        return true;
+    }
+
+    private void homeAtOnce() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        // о том же нажатии уже сообщили (служба и система) или Intent успел раньше
+        if (now - earlyHome < 300 || now - lastHome < 1000) return;
+        earlyHome = now;
+        homePressed();
+    }
+
+    @Override protected void onStop() {
+        super.onStop();
+        earlyHome = -10000;     // стол ушёл с экрана: следующий Intent «Домой» — уже новое нажатие
+    }
+
     @Override protected void onDestroy() {
         super.onDestroy();
+        try { unregisterReceiver(homeKeyRx); } catch (Throwable ignored) {}
         try { unregisterReceiver(pkgReceiver); } catch (Throwable ignored) {}
         try { unregisterReceiver(screenOnRx); } catch (Throwable ignored) {}
     }
@@ -384,6 +419,7 @@ public class MainActivity extends Activity {
         L.init(this);
         if (L.version != langV || screenChanged() || fsBuilt != UI.fs || tkBuilt != prefs.titleK() || shapeBuilt != prefs.tileShape()) { recreate(); return; }      // сменили язык, размер шрифта, форму плиток или разрешение — экран строится заново
         resumed = true;
+        onScreen = this;
         h.removeCallbacks(forgetReturn);        // стол снова на экране: запомненное приложение скоро забывается
         if (returnPkg != null) h.postDelayed(forgetReturn, FORGET_MS);
         Frost.bg = bg;      // другие экраны подменяют его своим фоном
@@ -391,6 +427,7 @@ public class MainActivity extends Activity {
             applyPrefs();
             if (!all.isEmpty()) applyApps();
         }
+        if (namesBuilt != null && !namesBuilt.equals(prefs.appNamesRaw())) loadApps();      // приложению задали своё имя во «Всех приложениях»
         applyBackground();
         bg.syncLook();
         h.removeCallbacks(tick);        // onPause останавливает часы, а onStart после короткой паузы не вызывается — запускаем их здесь
@@ -473,6 +510,7 @@ public class MainActivity extends Activity {
     @Override protected void onPause() {
         super.onPause();
         resumed = false;
+        if (onScreen == this) onScreen = null;
         video.pause();
         h.removeCallbacks(netPoll);
         h.removeCallbacks(lateResume);
@@ -487,8 +525,14 @@ public class MainActivity extends Activity {
         // одно нажатие Home на некоторых ТВ приходит дважды (от службы и от системы) — повтор в течение 2 секунд не обрабатываем,
         // иначе выбор плитки, сделанный сразу после Home, сбрасывался бы обратно на первую
         long now = android.os.SystemClock.elapsedRealtime();
+        // это нажатие уже отработано на месте (см. homeAtOnce): Intent только догоняет его
+        if (now - earlyHome < 2000) return;
         if (now - lastHome < 1000) return;
         lastHome = now;
+        homePressed();
+    }
+
+    private void homePressed() {
         // нажатие Home: закрыть всё лишнее и вернуться на плитку приложения, из которого вышли; на самом столе — к первой
         if (dialog != null && dialog.isShowing()) dialog.dismiss();
         if (moving) endMove();
@@ -1186,7 +1230,10 @@ public class MainActivity extends Activity {
         }
     }
 
+    private String namesBuilt;      // пользовательские имена, с которыми загружен список приложений
+
     private void loadApps() {
+        namesBuilt = prefs.appNamesRaw();
         Weather.IO.execute(() -> {
             final List<AppRepo.AppItem> l = AppRepo.loadAll(this);
             runOnUiThread(() -> {
@@ -1253,6 +1300,7 @@ public class MainActivity extends Activity {
 
     private void doLaunch(AppRepo.AppItem it) {
         returnPkg = it.pkg;
+        earlyHome = -10000;
         try {
             Intent i = new Intent(Intent.ACTION_MAIN).setComponent(it.component())
                     .addCategory(Intent.CATEGORY_LAUNCHER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);

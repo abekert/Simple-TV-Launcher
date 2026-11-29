@@ -59,6 +59,10 @@ public class BackupPickerActivity extends Activity {
         start();
     }
 
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) {
+        return ListCycle.key(col, e, false) || super.dispatchKeyEvent(e);
+    }
+
     private static final int REQ = 71;
 
     /** На Android 6–12 для чтения «Загрузок» нужно разрешение на память; без него список мог быть пустым. */

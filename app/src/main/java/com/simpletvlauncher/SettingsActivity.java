@@ -112,6 +112,10 @@ public class SettingsActivity extends Activity {
         if (col.getChildCount() > 0) col.getChildAt(0).requestFocus();
     }
 
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) {
+        return ListCycle.key(col, e, false) || super.dispatchKeyEvent(e);
+    }
+
     @Override public void onBackPressed() {
         if (page == 0) { super.onBackPressed(); return; }
         int p = page;
@@ -260,6 +264,7 @@ public class SettingsActivity extends Activity {
         row(L.t("Язык приложения"), this::langLabel, this::askLang);
         row(L.t("Формат времени"), () -> prefs.clock12() ? L.t("12 часов") : L.t("24 часа"), () -> prefs.setClock12(!prefs.clock12()));
         row(L.t("Размер шрифта"), () -> L.t(Prefs.FONT_NAMES[prefs.fontSize()]), this::askFont);
+        toggle(L.t("Циклическая прокрутка списков"), prefs::cycleLists, prefs::setCycleLists);
         divider();
         row(L.t("Сменить лаунчер по умолчанию"), () -> "", () -> { prepareVeil(); awaitHome = true; if (rootView != null) rootView.postDelayed(() -> awaitHome = false, 6000); UI.action(this, Settings.ACTION_HOME_SETTINGS); });
         row(L.t("Принудительно назначить Simple TV Launcher главным (через ADB или Root)"), () -> "", this::showForceHome);
@@ -463,14 +468,14 @@ public class SettingsActivity extends Activity {
     private String vpnLabel() {
         String p = prefs.vpnPkg();
         if (p.isEmpty()) return L.t("не выбран");
-        try { return getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(p, 0)).toString(); }
+        try { return AppRepo.name(this, p); }
         catch (Throwable t) { return L.t("не установлен"); }
     }
 
     private String autoLabel() {
         String p = prefs.autoApp();
         if (p.isEmpty()) return L.t("не выбрано");
-        try { return getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(p, 0)).toString(); }
+        try { return AppRepo.name(this, p); }
         catch (Throwable t) { return L.t("не установлено"); }
     }
 
@@ -694,7 +699,7 @@ public class SettingsActivity extends Activity {
         String k = prefs.searchApp();
         if (k.isEmpty()) return L.t("спрашивать при нажатии");
         String pkg = k.contains("|") ? k.substring(0, k.indexOf('|')) : k;
-        try { return getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pkg, 0)).toString(); }
+        try { return AppRepo.name(this, pkg); }
         catch (Throwable t) { return L.t("не установлено"); }
     }
 

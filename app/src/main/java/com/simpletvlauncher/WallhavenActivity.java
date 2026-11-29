@@ -102,6 +102,10 @@ public class WallhavenActivity extends Activity {
         themeBtn.requestFocus();
         reload();
     }
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) {
+        return ListCycle.key(col, e, false) || super.dispatchKeyEvent(e);
+    }
+
     @Override protected void onDestroy() {
         gen++;
         pool.shutdownNow();

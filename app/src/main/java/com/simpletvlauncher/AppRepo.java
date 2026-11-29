@@ -21,7 +21,8 @@ import java.util.Set;
 public final class AppRepo {
 
     public static class AppItem {
-        public String pkg, cls, label;
+        public String pkg, cls, label;     // label — то, что видит пользователь: своё имя, если он его задал
+        public String original;             // имя, под которым приложение установлено
         public Drawable icon, banner;
         public int color;          // кэш доминантного цвета (0 = ещё не считали)
         android.graphics.Bitmap square;      // готовая картинка квадратной плитки
@@ -44,6 +45,7 @@ public final class AppRepo {
     public static List<AppItem> loadAll(Context ctx) {
         PackageManager pm = ctx.getPackageManager();
         Map<String, AppItem> map = new HashMap<>();
+        Map<String, String> names = new Prefs(ctx).appNames();
         String[] cats = {Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER};
         for (String cat : cats) {
             Intent i = new Intent(Intent.ACTION_MAIN).addCategory(cat);
@@ -55,7 +57,9 @@ public final class AppRepo {
                 a.pkg = pkg;
                 a.cls = ri.activityInfo.name;
                 CharSequence l = ri.loadLabel(pm);
-                a.label = l == null ? pkg : l.toString();
+                a.original = l == null ? pkg : l.toString();
+                String custom = names.get(pkg);
+                a.label = custom == null ? a.original : custom;      // до сортировки: список по алфавиту учитывает новое имя
                 try { a.icon = ri.loadIcon(pm); } catch (Throwable ignored) {}
                 if (isWide(a.icon)) {          // вместо значка подставлен баннер — пробуем значок самого приложения
                     try {
@@ -73,6 +77,14 @@ public final class AppRepo {
             @Override public int compare(AppItem x, AppItem y) { return col.compare(x.label, y.label); }
         });
         return res;
+    }
+
+    /** Имя приложения по пакету с учётом заданного пользователем; если приложения нет — исключение. */
+    static String name(Context ctx, String pkg) throws PackageManager.NameNotFoundException {
+        PackageManager pm = ctx.getPackageManager();
+        android.content.pm.ApplicationInfo info = pm.getApplicationInfo(pkg, 0);
+        String own = new Prefs(ctx).appNames().get(pkg);
+        return own != null ? own : pm.getApplicationLabel(info).toString();
     }
 
     /** Полный список: сначала избранные (в порядке пользователя), затем остальные по алфавиту. */

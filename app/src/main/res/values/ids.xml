@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- метка окна: какая стеклянная пластина (LiquidGlass) к нему уже подключена -->
+    <item name="liquid_glass" type="id" />
+</resources>

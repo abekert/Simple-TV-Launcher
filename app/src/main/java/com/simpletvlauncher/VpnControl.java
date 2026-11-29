@@ -43,7 +43,7 @@ public final class VpnControl {
         List<AppRepo.AppItem> res = new ArrayList<>();
         for (AppRepo.AppItem a : all) {
             if (a.pkg.equals(c.getPackageName())) continue;
-            String k = (a.pkg + " " + a.label).toLowerCase(Locale.ROOT);
+            String k = (a.pkg + " " + a.label + " " + a.original).toLowerCase(Locale.ROOT);
             boolean hit = false;
             for (String h : HINTS) if (k.contains(h)) { hit = true; break; }
             if (hit || hasVpnService(c, a.pkg)) res.add(a);

@@ -79,7 +79,7 @@ final class SearchHelper {
             p.cls = ri.activityInfo.name;
             p.action = ASSIST;
             for (String a : LAUNCH) if (s.contains(a)) { p.action = a; break; }
-            try { p.label = String.valueOf(ri.activityInfo.applicationInfo.loadLabel(pm)); } catch (Throwable t) { p.label = pkg; }
+            try { p.label = AppRepo.name(c, pkg); } catch (Throwable t) { p.label = pkg; }
             res.add(p);
         }
         java.text.Collator col = java.text.Collator.getInstance();

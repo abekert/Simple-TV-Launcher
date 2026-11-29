@@ -91,7 +91,7 @@ final class Wallhaven {
         HttpURLConnection c = (HttpURLConnection) u.openConnection();
         c.setConnectTimeout(8000);
         c.setReadTimeout(20000);
-        c.setRequestProperty("User-Agent", "SimpleTVLauncher/1.6 (Android TV)");
+        c.setRequestProperty("User-Agent", WeatherProviders.AGENT);
         int code = c.getResponseCode();
         if (code < 200 || code >= 300) {
             c.disconnect();
