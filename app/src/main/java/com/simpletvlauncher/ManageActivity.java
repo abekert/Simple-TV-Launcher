@@ -17,7 +17,7 @@ import java.util.Set;
 
 /**
  * Полный список приложений.
- * OK запускает приложение; в режимах «скрыть сразу несколько» и «в избранное» — отмечает его.
+ * OK открывает меню приложения (или, по настройке, сразу запускает его); в режимах «скрыть сразу несколько» и «в избранное» — отмечает его.
  * Удерживайте OK — меню (открыть, скрыть/показать, удалить, о приложении).
  */
 public class ManageActivity extends Activity {
@@ -35,9 +35,10 @@ public class ManageActivity extends Activity {
         s = UI.scale(this);
         favMode = getIntent().getBooleanExtra("fav", false);
         hideMode = getIntent().getBooleanExtra("hide", false);
-        int W = getResources().getDisplayMetrics().widthPixels, H = getResources().getDisplayMetrics().heightPixels;
+        int W = getResources().getDisplayMetrics().widthPixels;
 
         FrameLayout root = new FrameLayout(this);
+        root.setClipChildren(false);
         root.addView(bgView = new BgView(this, prefs.settingsAccent()), new FrameLayout.LayoutParams(-1, -1));
 
         TextView title = UI.text(this, L.t("Все приложения"), 58 * s, 0xFFFFFFFF, GlassView.MED);
@@ -58,6 +59,10 @@ public class ManageActivity extends Activity {
         sl.leftMargin = Math.round(96 * s);
         sl.topMargin = Math.round(132 * s);
         root.addView(sub, sl);
+        if (!favMode && !hideMode) {            // строка под заголовком меню «Все приложения»
+            ((OutlineText) sub).tinyHaze();
+            ((OutlineText) cap).tinyHaze();
+        }
 
         sv = new Snap(this);
         sv.setVerticalScrollBarEnabled(false);
@@ -75,7 +80,7 @@ public class ManageActivity extends Activity {
         col.setOrientation(LinearLayout.VERTICAL);
         col.setClipChildren(false);
         sv.addView(col, new ViewGroup.LayoutParams(-1, -2));
-        FrameLayout.LayoutParams svl = new FrameLayout.LayoutParams(Math.round(W - 192 * s), H - Math.round(188 * s));
+        FrameLayout.LayoutParams svl = new FrameLayout.LayoutParams(Math.round(W - 192 * s), -1);     // по высоте окна: оно бывает ниже экрана
         svl.leftMargin = Math.round(96 * s);
         svl.topMargin = Math.round(190 * s);
         root.addView(sv, svl);
@@ -161,7 +166,8 @@ public class ManageActivity extends Activity {
             for (View v : rows()) if (v.getBottom() <= lim) best = Math.max(best, v.getBottom());
             if (best == 0) { super.dispatchDraw(c); return; }
             c.save();
-            c.clipRect(0, getScrollY(), getWidth(), Math.min(getScrollY() + getHeight(), best + Math.round(6 * s)));
+            // по бокам запас: увеличенная выбранная строка чуть шире списка и не должна срезаться
+            c.clipRect(-getWidth(), getScrollY(), 2 * getWidth(), Math.min(getScrollY() + getHeight(), best + Math.round(6 * s)));
             super.dispatchDraw(c);
             c.restore();
         }
@@ -219,7 +225,8 @@ public class ManageActivity extends Activity {
         for (AppRepo.AppItem a : all) if (hs.contains(a.pkg)) hidden++;
         if (favMode) sub.setText(L.t("OK — добавить в избранное или убрать · удержание — меню"));
         else if (hideMode) sub.setText(L.t("OK — скрыть или показать на главном экране · удержание — меню"));
-        else sub.setText(L.t("Всего: ") + all.size() + L.t(" · скрыто: ") + hidden + L.t(" · избранных: ") + prefs.favs().size());
+        else sub.setText(L.t("Всего: ") + all.size() + L.t(" · скрыто: ") + hidden + L.t(" · избранных: ") + prefs.favs().size()
+                + (prefs.oneTap() ? L.t(" · удержание — меню") : ""));
     }
 
     private void populate() { populate(null); }
@@ -242,7 +249,9 @@ public class ManageActivity extends Activity {
             r.setTag(a.pkg);
             style(r, a);
             r.setOnClickListener(v -> {
-                if (favMode) toggleFav(a); else if (hideMode) toggle(r, a); else menu(r, a);     // OK: открыть, показать/скрыть, избранное, удалить, о приложении
+                if (favMode) toggleFav(a); else if (hideMode) toggle(r, a);
+                else if (prefs.oneTap()) launch(a);     // меню действий тогда — по удержанию
+                else menu(r, a);     // OK: открыть, показать/скрыть, избранное, удалить, о приложении
             });
             r.setOnLongClickListener(v -> { menu(r, a); return true; });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Math.round(88 * s));
@@ -254,7 +263,7 @@ public class ManageActivity extends Activity {
             // отсечка между избранными и остальными
             if (fav.contains(a.pkg) && n + 1 < lst.size() && !fav.contains(lst.get(n + 1).pkg)) {
                 View sep = new View(this);
-                sep.setBackgroundColor(0x40FFFFFF);
+                sep.setBackgroundColor(0x66A0A0A8);
                 LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, Math.max(2, Math.round(3 * s)));
                 sl.topMargin = Math.round(8 * s);
                 sl.bottomMargin = Math.round(18 * s);

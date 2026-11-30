@@ -5,9 +5,6 @@ import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Outline;
 import android.graphics.Paint;
-import android.graphics.PorterDuff;
-import android.graphics.PorterDuffXfermode;
-import android.graphics.Xfermode;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
@@ -27,6 +24,8 @@ public class GlassView extends View {
     public static final Typeface REG = Typeface.create("sans-serif", Typeface.NORMAL);
     public static final Typeface MED = Typeface.create("sans-serif-medium", Typeface.NORMAL);
 
+    private final boolean fineHaze;   // в настройках дымка тонкая (см. UI.fineScreen)
+    boolean weatherLine;              // следующий текст — вторая строка погоды: дымка тонкая, как у даты, но светлее
     public float radius = 20;
     public int icon;                 // Icons.*
     public String label, value, title;
@@ -54,10 +53,12 @@ public class GlassView extends View {
     public boolean solidFocus;       // главный экран: в фокусе — сплошная белая таблетка с тёмным содержимым
     public boolean material;
     public int swatch;               // цветной кружок слева (выбор цвета)
+    public boolean photo;            // миниатюра картинки: выделение как у плиток рабочего стола — белая кромка и тёмная внутри
 
     public GlassView(Context c) {
         super(c);
         material = !(c instanceof MainActivity);
+        fineHaze = UI.fineScreen(c);
         setFocusable(true);
         setClickable(true);
         setOutlineProvider(new ViewOutlineProvider() {
@@ -101,13 +102,17 @@ public class GlassView extends View {
     }
 
     private static final float GROW = 14f;     // с анимациями широкий элемент растёт не больше чем на столько с каждой стороны
+    static final int SIMPLE_MS = 110;          // простые анимации: за столько растёт выбранное
     private boolean springing;
 
     /** Увеличение выбранного элемента с анимациями tvOS; под этот размер подгоняется и стекло. */
     float liquidScale() {
+        return capped(floating ? Math.max(focusScale, LiquidGlass.SCALE) : focusScale);
+    }
+
+    private float capped(float want) {
         int side = Math.max(getWidth(), getHeight());
         if (focusScale <= 1f || side <= 0) return 1f;
-        float want = floating ? Math.max(focusScale, LiquidGlass.SCALE) : focusScale;
         return Math.min(want, 1f + 2 * GROW * UI.scale(getContext()) / side);
     }
 
@@ -120,8 +125,22 @@ public class GlassView extends View {
             // выбранный элемент «перелетает» свой размер и возвращается, отпущенный уменьшается плавно
             springing = true;
             animate().scaleX(sx).scaleY(sy).setDuration(on ? LiquidGlass.TILE_IN : LiquidGlass.TILE_OUT)
-                    .setInterpolator(new android.view.animation.OvershootInterpolator(on ? LiquidGlass.OVERSHOOT : 0f))
+                    .setInterpolator(new android.view.animation.OvershootInterpolator(on ? LiquidGlass.overshoot() : 0f))
                     .withLayer().start();
+            return;
+        }
+        if (UI.anim == Prefs.ANIM_SIMPLE) {
+            // на рабочем столе выбранное растёт как обычно; на остальных экранах широкие строки — не больше чем на GROW
+            float t = !on ? 1f : material ? capped(focusScale) : focusScale;
+            float sx = snap(getWidth(), t), sy = snap(getHeight(), t);
+            if (getScaleX() == sx && getScaleY() == sy) return;
+            if (!isLaidOut()) { setScaleX(sx); setScaleY(sy); return; }
+            // выбранный элемент плавно растёт, а потерявший выделение так же плавно уменьшается;
+            // без отдельного слоя: с ним увеличенный элемент на время движения выглядит размытым
+            springing = true;
+            animate().scaleX(sx).scaleY(sy).setDuration(SIMPLE_MS)
+                    .setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator())
+                    .start();
             return;
         }
         float t = on && !material ? focusScale : 1f;
@@ -137,6 +156,10 @@ public class GlassView extends View {
             p.setShader(null);
             p.setColor(Backdrop.shade());
             c.drawRect(0, 0, w, h, p);
+            if (UI.shade) {                  // светлые обои: кнопки окна темнее, как и само окно
+                p.setColor(UI.SHADE_PANEL);
+                c.drawRect(0, 0, w, h, p);
+            }
             p.setColor(isFocused() ? 0x40FFFFFF : 0x1CFFFFFF);
             c.drawRect(0, 0, w, h, p);
             return;
@@ -145,7 +168,8 @@ public class GlassView extends View {
             p.setStyle(Paint.Style.FILL);
             p.setShader(null);
             // матовая таблетка; в фокусе — сплошная светлая (для строк), у карточек с рисунком — подсветка + белая рамка
-            p.setColor(isFocused() ? (pill() ? 0xFFF2F2F7 : 0x40FFFFFF) : 0x22FFFFFF);
+            if (isFocused()) p.setColor(pill() ? 0xFFF2F2F7 : UI.shade ? UI.SHADE_FOCUS : 0x40FFFFFF);
+            else p.setColor(UI.shade ? UI.SHADE_FILL : 0x22FFFFFF);
             c.drawRect(0, 0, w, h, p);
             return;
         }
@@ -156,19 +180,43 @@ public class GlassView extends View {
             return;
         }
         p.setStyle(Paint.Style.FILL);
-        p.setShader(fillShader);
-        c.drawRect(0, 0, w, h, p);
-        p.setShader(sheenShader);
-        c.drawRect(0, 0, w, h * 0.55f, p);
-        p.setShader(null);
+        if (UI.shade) {
+            p.setShader(null);
+            p.setColor(UI.SHADE_FILL);
+            c.drawRect(0, 0, w, h, p);
+        } else {
+            p.setShader(fillShader);
+            c.drawRect(0, 0, w, h, p);
+            p.setShader(sheenShader);
+            c.drawRect(0, 0, w, h * 0.55f, p);
+            p.setShader(null);
+        }
         if (!floating && isFocused()) {
             p.setColor(0x38FFFFFF);
             c.drawRect(0, 0, w, h, p);
         }
     }
 
+    /** Плитка приложения (см. MainActivity.AppTile): у неё своя кромка. */
+    boolean appTile() { return false; }
+
     protected void drawChrome(Canvas c) {
         int w = getWidth(), h = getHeight();
+        if (photo && isFocused()) {       // и со стеклом tvOS: на белой картинке без тёмной полосы выделения не видно
+            float sw = Math.max(4f, h / 42f), gap = Math.max(3f, h / 56f);
+            p.setShader(null);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(sw);
+            p.setColor(0xFFFFFFFF);
+            rf.set(sw / 2, sw / 2, w - sw / 2, h - sw / 2);
+            c.drawRoundRect(rf, Math.max(0, radius - sw / 2), Math.max(0, radius - sw / 2), p);
+            p.setStrokeWidth(gap);
+            p.setColor(0xF2101018);
+            float in = sw + gap / 2;
+            rf.set(in, in, w - in, h - in);
+            c.drawRoundRect(rf, Math.max(0, radius - in), Math.max(0, radius - in), p);
+            return;
+        }
         if (material) {
             if (UI.tvos && isFocused()) return;      // кромку даёт стекло
             if (!pill() || !isFocused()) {
@@ -177,7 +225,7 @@ public class GlassView extends View {
                 p.setShader(null);
                 p.setStyle(Paint.Style.STROKE);
                 p.setStrokeWidth(sw);
-                p.setColor(f ? 0xFFFFFFFF : 0x44FFFFFF);
+                p.setColor(f ? 0xFFFFFFFF : UI.shade ? UI.SHADE_EDGE : 0x44FFFFFF);
                 rf.set(sw / 2, sw / 2, w - sw / 2, h - sw / 2);
                 c.drawRoundRect(rf, Math.max(0, radius - sw / 2), Math.max(0, radius - sw / 2), p);
             }
@@ -197,12 +245,21 @@ public class GlassView extends View {
             c.drawRect(0, h * 0.6f, w, h, p);
             p.setShader(null);
         }
+        if (appTile()) {            // плитка приложения во всех режимах: чёрная кромка в 1 пиксель, 25 %
+            float e = Math.max(1f, UI.scale(getContext()));
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(e);
+            p.setColor(UI.ICON_EDGE);
+            rf.set(e / 2, e / 2, w - e / 2, h - e / 2);
+            c.drawRoundRect(rf, Math.max(0, radius - e / 2), Math.max(0, radius - e / 2), p);
+            return;
+        }
         boolean f = !floating && !UI.tvos && isFocused();
         if (frosted && !f) return;                  // кромку стекла рисует Frost
         p.setStyle(Paint.Style.STROKE);
         float sw = Math.max(1.2f, h / 100f) * (f ? 1.8f : 1f);
         p.setStrokeWidth(sw);
-        p.setColor(f ? 0xDDFFFFFF : 0x26FFFFFF);
+        p.setColor(f ? 0xDDFFFFFF : UI.shade ? UI.SHADE_EDGE : 0x26FFFFFF);
         rf.set(sw / 2, sw / 2, w - sw / 2, h - sw / 2);
         c.drawRoundRect(rf, Math.max(0, radius - sw / 2), Math.max(0, radius - sw / 2), p);
     }
@@ -222,8 +279,9 @@ public class GlassView extends View {
 
     protected void drawContent(Canvas c) {
         if (painter != null) { painter.paint(c, this); return; }
-        int w = getWidth(), h = getHeight();
+        // в фокусе таблетка белая, а содержимое тёмное
         boolean dk = isFocused() && (material ? pill() : !UI.tvos && (solidFocus || plain));
+        int w = getWidth(), h = getHeight();
         int ic = dk ? ColorUtil.alpha(0xFF1B1B22, android.graphics.Color.alpha(iconColor) >= 0xF0 ? 255 : 120) : iconColor;
         if (left) {
             float pad = h * 0.3f, x = pad;
@@ -232,6 +290,12 @@ public class GlassView extends View {
                 p.setShader(null);
                 p.setColor(swatch);
                 c.drawCircle(x + h * 0.26f, h / 2f, h * 0.26f, p);
+                float e = Math.max(1f, UI.scale(getContext()));     // обводка снаружи кружка
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(e);
+                p.setColor(UI.SWATCH_EDGE);
+                c.drawCircle(x + h * 0.26f, h / 2f, h * 0.26f + e / 2, p);
+                p.setStyle(Paint.Style.FILL);
                 x += h * 0.52f + pad * 0.7f;
             } else if (appIcon != null) {
                 int s = (int) (h * 0.62f);
@@ -263,6 +327,12 @@ public class GlassView extends View {
                     if (k == 0) star.moveTo(px, py); else star.lineTo(px, py);
                 }
                 star.close();
+                if (!dk) {
+                    UI.edge(p, UI.scale(getContext()));
+                    c.drawPath(star, p);
+                    p.setStyle(Paint.Style.FILL);
+                    p.setColor(0xFFFFD25A);
+                }
                 c.drawPath(star, p);
                 vw += 2 * r + pad * 0.55f;
             }
@@ -283,6 +353,9 @@ public class GlassView extends View {
                 float cx2 = w - vw - pad * 0.55f - r;
                 p.setStyle(Paint.Style.FILL);
                 p.setShader(null);
+                UI.edge(p, UI.scale(getContext()));
+                c.drawCircle(cx2, h / 2f, r, p);
+                p.setStyle(Paint.Style.FILL);
                 p.setColor(0xFFFFC53D);
                 c.drawCircle(cx2, h / 2f, r, p);
                 text(c, "!", cx2, h / 2f + r * 0.62f, r * 1.55f, 0xFF3A2A00, 2, Paint.Align.CENTER, 0);
@@ -304,8 +377,10 @@ public class GlassView extends View {
     /** style: 0 light, 1 regular, 2 medium. maxW<=0 — без обрезки. */
     public void text(Canvas c, String s, float x, float y, float size, int color, int style, Paint.Align al, float maxW) {
         if (s == null) return;
-        tp.setStyle(Paint.Style.FILL);
+        UI.crisp(tp);
         tp.setShader(null);
+        // стекло для светлых обоев неплотное: полупрозрачные подписи на нём делаются ярче, иначе сливаются с фоном
+        if (UI.shade && UI.light(color)) color = ColorUtil.alpha(color, 255 - (255 - (color >>> 24)) * 2 / 5);
         tp.setTextSize(size * UI.fs);
         tp.setColor(color);
         tp.setTypeface(style == 0 ? LIGHT : style == 1 ? REG : MED);
@@ -315,48 +390,55 @@ public class GlassView extends View {
             while (n > 1 && tp.measureText(s, 0, n) + tp.measureText("…") > maxW) n--;
             s = s.substring(0, n) + "…";
         }
-        if (UI.contrast && light(color)) contrast(c, s, x, y, al);
-        c.drawText(s, x, y, tp);
-    }
-
-    /** Обводка и тень нужны только светлым буквам: тёмному тексту на белой таблетке чёрная кайма лишь мешает. */
-    private static boolean light(int color) {
-        return (color >>> 24) != 0 && (3 * ((color >> 16) & 255) + 6 * ((color >> 8) & 255) + (color & 255)) > 1280;
-    }
-
-    private static final Xfermode CUT = new PorterDuffXfermode(PorterDuff.Mode.DST_OUT);
-
-    /**
-     * То же, что у OutlineText, но для текста на Canvas: непрозрачная тень и обводка 25 %. Слой нужен только полупрозрачному
-     * тексту (чтобы чёрный не просвечивал сквозь буквы) и берётся по размеру самой строки — на слабых ТВ это важно.
-     */
-    private void contrast(Canvas c, String s, float x, float y, Paint.Align al) {
-        int color = tp.getColor();
-        float u = UI.scale(getContext()), size = tp.getTextSize();
-        float px = Math.max(1, Math.round(u));
-        boolean small = size < 24 * u, clear = (color >>> 24) < 255;
-        float shift = small ? px : 2 * px, stroke = small ? 1.5f * px : 2 * px;
-        int layer = 0;
-        if (clear) {
-            float tw = tp.measureText(s), l = al == Paint.Align.LEFT ? x : al == Paint.Align.CENTER ? x - tw / 2f : x - tw;
-            layer = c.saveLayer(l - size * 0.2f, y - size * 1.2f, l + tw + size * 0.2f + shift, y + size * 0.45f + shift, null);
+        boolean fine = fineHaze || weatherLine;
+        boolean haze = UI.contrast && UI.light(color);
+        if (haze) {
+            tp.setShadowLayer((fine ? UI.HAZE_FINE_RADIUS : UI.HAZE_RADIUS) * UI.scale(getContext()), 0, 0, weatherLine ? UI.HAZE_WEATHER : fine ? UI.HAZE_FINE : UI.HAZE);
         }
-        tp.setColor(0xFF000000);
-        c.drawText(s, x + shift, y + shift, tp);
-        tp.setStyle(Paint.Style.STROKE);
-        tp.setStrokeJoin(Paint.Join.ROUND);
-        tp.setStrokeWidth(stroke);
-        tp.setColor(0x40000000);
-        c.drawText(s, x, y, tp);
-        tp.setStyle(Paint.Style.FILL);
-        tp.setStrokeWidth(0);
-        if (clear) {
-            tp.setColor(0xFF000000);
-            tp.setXfermode(CUT);
+        if (haze && fine) {
+            // Тонкая дымка кладётся в несколько проходов, поэтому сначала только она (сами буквы почти прозрачны: тень берёт
+            // плотность из своего цвета), а буквы — один раз поверх. Иначе тень второго прохода ложится на уже нарисованные
+            // буквы и выгрызает их края.
+            tp.setColor(ColorUtil.alpha(color, 1));
+            for (int i = 0; i < UI.HAZE_FINE_PASSES; i++) line(c, s, x, y);
+            // у крошечной точки между городом и «ощущается как» размытая тень намного бледнее, чем у букв: ей нужны лишние проходы
+            if (weatherLine) for (int i = UI.HAZE_FINE_PASSES; i < UI.HAZE_DOT_PASSES; i++) dot(c, s, x, y);
+            tp.clearShadowLayer();
+            tp.setColor(ColorUtil.alpha(color, UI.FINE_ALPHA));
+        }
+        line(c, s, x, y);
+        if (haze) tp.clearShadowLayer();
+    }
+
+    private final android.graphics.Path outline = new android.graphics.Path();
+    private final android.graphics.RectF glyph = new android.graphics.RectF();
+
+    /** Середина буквы по высоте относительно базовой линии — по её контуру, без округления до целых пикселей. */
+    private float centerY(String s, int i) {
+        tp.getTextPath(s, i, i + 1, 0, 0, outline);
+        outline.computeBounds(glyph, true);
+        return glyph.centerY();
+    }
+
+    /** Строка целиком. Во второй строке погоды точка-разделитель рисуется отдельно (см. dot). */
+    private void line(Canvas c, String s, float x, float y) {
+        int d = weatherLine ? s.indexOf(DOT) : -1;
+        if (d < 0) {
             c.drawText(s, x, y, tp);
-            tp.setXfermode(null);
-            c.restoreToCount(layer);
+            return;
         }
-        tp.setColor(color);
+        c.drawText(s, 0, d, x, y, tp);
+        dot(c, s, x, y);
+        c.drawText(s, d + 1, s.length(), x + tp.measureText(s, 0, d + 1), y, tp);
     }
+
+    /** Точка-разделитель по середине высоты строчных букв: у самого шрифта она стоит выше и смотрится задранной. Только для выравнивания по левому краю. */
+    private void dot(Canvas c, String s, float x, float y) {
+        int d = s.indexOf(DOT);
+        if (d < 0) return;
+        float middle = centerY("х", 0);
+        c.drawText(s, d, d + 1, x + tp.measureText(s, 0, d), y + middle - centerY(s, d), tp);
+    }
+
+    private static final char DOT = '\u00b7';
 }

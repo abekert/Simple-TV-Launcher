@@ -1,75 +1,89 @@
 package com.simpletvlauncher;
 
 import android.content.Context;
-import android.graphics.Canvas;
-import android.graphics.ColorMatrixColorFilter;
-import android.graphics.Paint;
-import android.graphics.PorterDuff;
-import android.graphics.PorterDuffXfermode;
-import android.text.TextPaint;
+import android.view.ViewGroup;
 import android.widget.TextView;
 
 /**
- * Надпись с настройкой «Контрастные надписи»: вокруг букв чёрная обводка с непрозрачностью 25 % и непрозрачная чёрная тень,
- * сдвинутая на пару пикселей (у мелкого шрифта — на один). Без настройки рисуется как обычный TextView.
+ * Надпись приложения. С «Контрастными надписями» и на светлых обоях (UI.shade) под светлым текстом лежит едва заметная
+ * дымка — короткое тёмное свечение во все стороны.
  */
 final class OutlineText extends TextView {
-    private static final int RING_ALPHA = 64;      // 25 %
-    private static final int SHADOW_ALPHA = 255;   // 100 %
-
     private final float s;
-    private final Paint ring = new Paint(), shadow = new Paint(), cut = new Paint();
-    private int filterAlpha = -1;      // непрозрачность цвета текста, под которую посчитаны фильтры
+    private boolean haze, fine;
+    private int base;           // цвет надписи без дымки
 
     OutlineText(Context c) {
         super(c);
         s = UI.scale(c);
-        cut.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
+        UI.crisp(getPaint());
+        base = getCurrentTextColor();
+        fine = UI.fineScreen(c);
     }
 
-    /** Всё нарисованное становится чёрным, непрозрачность умножается на k. */
-    private static ColorMatrixColorFilter black(float k) {
-        return new ColorMatrixColorFilter(new float[]{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, k, 0});
+    private float fineRadius = UI.HAZE_FINE_RADIUS;
+
+    /** Надпись на экране, где обои и так затемнены и размыты: тонкой дымке хватает совсем маленького размера. */
+    void tinyHaze() {
+        fine = true;
+        fineRadius = UI.HAZE_TINY_RADIUS;
     }
 
-    @Override protected void onDraw(Canvas c) {
-        int alpha = getCurrentTextColor() >>> 24;
-        if (!UI.contrast || alpha == 0) { super.onDraw(c); return; }
-        if (alpha != filterAlpha) {
-            filterAlpha = alpha;
-            // у полупрозрачного текста (дата, подписи категорий) обводка и тень всё равно должны иметь заданную непрозрачность
-            ring.setColorFilter(black(RING_ALPHA / (float) alpha));
-            shadow.setColorFilter(black(SHADOW_ALPHA / (float) alpha));
-            cut.setColorFilter(black(255f / alpha));
+    /** Мелкая разрежённая надпись: ей нужна тонкая дымка. */
+    void fine() {
+        fine = true;
+    }
+
+    @Override public void setTextColor(int color) {
+        base = color;
+        super.setTextColor(shown(color));
+    }
+
+    /** Под тонкой дымкой буквы плотнее. */
+    private int shown(int color) {
+        return haze && fine && UI.FINE_ALPHA != 0 && UI.light(color) ? ColorUtil.alpha(color, UI.FINE_ALPHA) : color;
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        // свечение выходит за границы самой надписи: родитель не должен его обрезать
+        if (getParent() instanceof ViewGroup) ((ViewGroup) getParent()).setClipChildren(false);
+    }
+
+    @Override protected void onDraw(android.graphics.Canvas c) {
+        boolean want = UI.light(getCurrentTextColor()) && (UI.contrast || UI.shade);
+        if (want != haze) {
+            haze = want;
+            // через сам TextView: тогда он расширяет и свою область обрезки на размер свечения
+            float radius = fine ? fineRadius : UI.HAZE_RADIUS;
+            setShadowLayer(want ? radius * s : 0, 0, 0, want ? fine ? UI.HAZE_FINE : UI.HAZE : 0);
+            if (fine) super.setTextColor(shown(base));
+            post(this::invalidate);
         }
-        int px = Math.max(1, Math.round(s));
-        // тень рисуется своим проходом, а не через setShadowLayer: так она не затемняет полупрозрачные буквы изнутри
-        boolean small = getTextSize() < 21 * s;
-        behind(c, shadow, small ? px : 2 * px, 0);
-        behind(c, ring, 0, small ? Math.round(1.5f * px) : 2 * px);     // половина ширины штриха уходит внутрь буквы, наружу — один пиксель
+        if (haze && fine && getLayout() != null) {
+            drawFineHaze(c);
+            getPaint().clearShadowLayer();      // буквы — без тени, поверх готовой дымки
+        }
         super.onDraw(c);
     }
 
-    /** Чёрный слой под текстом: копия букв, сдвинутая на shift или расширенная штрихом stroke, без того, что попадает внутрь самих букв. */
-    private void behind(Canvas c, Paint look, int shift, int stroke) {
-        TextPaint p = getPaint();
-        float l = getScrollX(), t = getScrollY(), r = l + getWidth(), b = t + getHeight();
-        int outer = c.saveLayer(l, t, r, b, look);
-        if (stroke > 0) {
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeJoin(Paint.Join.ROUND);
-            p.setStrokeWidth(stroke);
-        }
+    /**
+     * У мелкой надписи свечение узкое и с одного раза выходит серым: повтор делает его темнее, не расширяя. Проходы дымки
+     * рисуются до букв и без них (буквы почти прозрачны): иначе тень повтора ложится на уже нарисованные буквы и выгрызает
+     * их края.
+     */
+    private void drawFineHaze(android.graphics.Canvas c) {
+        android.text.Layout l = getLayout();
+        android.graphics.Paint p = getPaint();
+        int color = p.getColor();
+        float r = fineRadius * s;
+        p.setColor(0x01FFFFFF);
+        p.setShadowLayer(r, 0, 0, UI.HAZE_FINE);
         c.save();
-        c.translate(shift, shift);
-        super.onDraw(c);
+        c.clipRect(getScrollX() - r, getScrollY() - r, getScrollX() + getWidth() + r, getScrollY() + getHeight() + r);
+        c.translate(getCompoundPaddingLeft(), getBaseline() - l.getLineBaseline(0));
+        for (int i = 0; i < UI.HAZE_FINE_PASSES; i++) l.draw(c);
         c.restore();
-        p.setStyle(Paint.Style.FILL);
-        p.setStrokeWidth(0);
-        // середина букв вырезается, чтобы чёрный не просвечивал сквозь полупрозрачный текст
-        int inner = c.saveLayer(l, t, r, b, cut);
-        super.onDraw(c);
-        c.restoreToCount(inner);
-        c.restoreToCount(outer);
+        p.setColor(color);
     }
 }

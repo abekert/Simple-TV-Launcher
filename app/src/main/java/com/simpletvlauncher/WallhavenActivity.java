@@ -201,6 +201,7 @@ public class WallhavenActivity extends Activity {
         GlassView g = new GlassView(this);
         g.radius = 20 * s;
         g.focusScale = 1.05f;
+        g.photo = true;
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Math.round(tw), Math.round(th));
         lp.rightMargin = Math.round(20 * s);
         lastRow.addView(g, lp);

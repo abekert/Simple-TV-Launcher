@@ -17,24 +17,28 @@ import android.view.Window;
  *
  * Внешний вид и поведение перенесены из CleanYourTV (https://github.com/Gathin23/cleanyourtv),
  * MIT License, Copyright (c) 2026 Gathin. Полный текст лицензии: assets/licenses.txt.
- * Отличия: пружина своя (без AndroidX), всё движение примерно на четверть быстрее оригинала, стекло работает на всех экранах.
+ * Отличия: пружина своя (без AndroidX) и намного жёстче оригинала — без «желе» и отставания, стекло работает на всех экранах.
  *
  * Пластина лежит в наложении (overlay) окна и на разметку экранов не влияет. Перед выводом кадра она смотрит, где сейчас
  * выбранный элемент: прокрутку повторяет точно, а смену элемента или его места проходит пружиной.
  * Пока всё стоит на месте, ни одного кадра не запрашивается.
  */
 final class LiquidGlass extends View implements Choreographer.FrameCallback, ViewTreeObserver.OnPreDrawListener {
-    /** Увеличение выбранной плитки и длительности: в оригинале 1.10, 260 и 180 мс. */
-    static final float SCALE = 1.10f, OVERSHOOT = 1.6f;
-    static final int TILE_IN = 210, TILE_OUT = 145;
-    private static final int FADE_IN = 150, FADE_OUT = 130;
-    /** Пружина: в оригинале жёсткость 320; затухание то же — от него зависит «желейность». */
-    private static final float STIFFNESS = 480f, DAMPING = 0.58f;
+    /** Увеличение выбранной плитки (как в оригинале) и длительности (там 260 и 180 мс). */
+    static final float SCALE = 1.10f;
+    /** Перелёт размера плитки: без отскока, слабый, сильный (сильный — как в версии 1.7, слабый — вдвое меньше). */
+    private static final float[] OVERSHOOT = {0f, 0.9f, 1.4f};
+    static float overshoot() { return OVERSHOOT[UI.bounce]; }
+    static final int TILE_IN = 120, TILE_OUT = 70;
+    private static final int FADE_IN = 80, FADE_OUT = 70;
+    /** Пружина: в оригинале жёсткость 320, и перелёт тянется треть секунды; здесь — около одной восьмой. */
+    private static final float STIFFNESS = 2000f;
+    private static final double[] DAMPING = {0.995, 0.76, 0.64};     // ровно 1 формула пружины не допускает
     /**
      * Самый большой отскок в единицах макета. При постоянном затухании он растёт вместе с расстоянием, и дальний перелёт
      * (например, с нижней панели на верхнюю) проскакивал слишком сильно. Короткие переходы этот предел не меняет.
      */
-    private static final float MAX_BOUNCE = 36f;
+    private static final float[] MAX_BOUNCE = {36f, 10f, 22f};
 
     private static final int RIM = 0xCCFFFFFF, GLOW_ALPHA = 0x30, ACCENT_GLOW_ALPHA = 0x70, GLOW_RINGS = 12;
 
@@ -43,8 +47,8 @@ final class LiquidGlass extends View implements Choreographer.FrameCallback, Vie
     private final RectF box = new RectF(), ring = new RectF();
     private final int[] at = new int[2];
     private final ViewGroup host;
-    private final float inset, maxBounce;
-    private double damping = DAMPING;   // затухание текущего перелёта
+    private final float inset, unit;
+    private double damping = DAMPING[1];    // затухание текущего перелёта
     private float radius;
     private int accent;                 // 0 — обычное белое стекло
     private View target;
@@ -77,9 +81,8 @@ final class LiquidGlass extends View implements Choreographer.FrameCallback, Vie
     private LiquidGlass(ViewGroup host) {
         super(host.getContext());
         this.host = host;
-        float unit = UI.scale(host.getContext());
+        unit = UI.scale(host.getContext());
         inset = 12 * unit;              // место под свечение вокруг пластины
-        maxBounce = MAX_BOUNCE * unit;
         rim.setStyle(Paint.Style.STROKE);
         rim.setStrokeWidth(Math.max(1.5f, 3 * unit));
         rim.setColor(RIM);
@@ -125,8 +128,9 @@ final class LiquidGlass extends View implements Choreographer.FrameCallback, Vie
             animate().cancel();
             animate().alpha(1f).setDuration(FADE_IN).start();
         } else if (g != target) {       // выделение перешло дальше: скорость пружины сохраняется
-            offX = cx - x;
-            offY = cy - y;
+            // при быстром листании стекло не копит отставание: дальше, чем на один элемент, оно не остаётся
+            offX = Math.max(-w, Math.min(w, cx - x));
+            offY = Math.max(-h, Math.min(h, cy - y));
             start();
         } else if (g.getLeft() != targetLeft || g.getTop() != targetTop) {  // плитку переставили
             offX -= g.getLeft() - targetLeft;
@@ -152,9 +156,10 @@ final class LiquidGlass extends View implements Choreographer.FrameCallback, Vie
 
     /** Затухание, при котором отскок после перелёта на distance не превышает предела. */
     private double dampingFor(double distance) {
-        if (distance <= maxBounce) return DAMPING;
+        double base = DAMPING[UI.bounce], maxBounce = MAX_BOUNCE[UI.bounce] * unit;
+        if (distance <= maxBounce) return base;
         double ln = Math.log(distance / maxBounce);            // отскок затухающей пружины: distance · e^(−πζ/√(1−ζ²))
-        return Math.max(DAMPING, ln / Math.sqrt(Math.PI * Math.PI + ln * ln));
+        return Math.max(base, ln / Math.sqrt(Math.PI * Math.PI + ln * ln));
     }
 
     /** Плавно убрать: выделять нечего. */
@@ -224,7 +229,7 @@ final class LiquidGlass extends View implements Choreographer.FrameCallback, Vie
         }
     }
 
-    private static boolean rest(float[] s) { return Math.abs(s[0]) < 0.75f && Math.abs(s[1]) < 45f; }
+    private static boolean rest(float[] s) { return Math.abs(s[0]) < 0.75f && Math.abs(s[1]) < 90f; }
 
     /** Точное решение затухающей пружины (масса 1) за время dt: смещение от цели и скорость. Новая цель не обнуляет скорость. */
     private static float[] spring(float off, float vel, float dt, double zeta) {
@@ -248,7 +253,7 @@ final class LiquidGlass extends View implements Choreographer.FrameCallback, Vie
     @Override protected void onDraw(Canvas c) {
         int w = getWidth(), h = getHeight();
         box.set(inset, inset, w - inset, h - inset);
-        int rgb = (accent != 0 ? accent : 0xFFFFFF) & 0xFFFFFF;
+        int rgb = (accent != 0 ? accent : UI.shade ? 0 : 0xFFFFFF) & 0xFFFFFF;      // на светлых обоях ореол тёмный
         int alpha = accent != 0 ? ACCENT_GLOW_ALPHA : GLOW_ALPHA;
         float step = inset / GLOW_RINGS;
         glow.setStrokeWidth(step + 0.5f);

@@ -156,6 +156,8 @@ public class MainActivity extends Activity {
         /** Плитка увеличивается как в tvOS, без ограничения для крупных; при перемещении — крупнее обычного. */
         @Override float liquidScale() { return Math.max(focusScale, LiquidGlass.SCALE); }
 
+        @Override boolean appTile() { return true; }
+
         @Override protected void drawContent(Canvas c) {
             int w = getWidth(), hh = getHeight();
             if (square && item.icon != null) {
@@ -714,6 +716,7 @@ public class MainActivity extends Activity {
         place(clock, W - mx - cw, 31 * s, cw, 104 * s);
 
         dateTv = UI.style(new OutlineText(this), "", 23 * s, 0xA6FFFFFF, GlassView.REG, true);
+        dateTv.fine();
         dateTv.setLetterSpacing(0.12f);
         dateTv.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
         place(dateTv, W - mx - 700 * s, 140 * s, 700 * s, 36 * s);
@@ -904,14 +907,20 @@ public class MainActivity extends Activity {
         boolean pt = prefs.panelTop();
         boolean sv2 = prefs.showVpnBtn(), sn = prefs.showNetBtn(), sg = prefs.showGearBtn();
         show(btnVpn, sv2); show(btnNet, sn); show(btnGear, sg);
-        show(btnApps, pt); show(btnLauncher, pt);
+        boolean pa = pt && prefs.showAppsBtn();
+        show(btnApps, pa); show(btnLauncher, pt);
         if (sv2) bs.add(btnVpn);
-        if (sn) bs.add(btnNet);        if (pt) { bs.add(btnApps); bs.add(btnLauncher); }
+        if (sn) bs.add(btnNet);        
+        if (pa) bs.add(btnApps);
+        if (pt) bs.add(btnLauncher);
         if (sg) bs.add(btnGear);
         topLast = bs.isEmpty() ? null : bs.get(bs.size() - 1);
         capsule.setVisibility(bs.isEmpty() ? View.GONE : View.VISIBLE);
         float pad = 0;      // края капсулы совпадают с краями белого кружка
-        float cw = bs.size() * ph + 2 * pad;
+        // кольцо лупы смещено вверх и влево, у середины значков остаётся только пустота, и просвет до соседа выглядит шире
+        // остальных — поэтому ячейка поиска придвинута к соседней (капсула на столько же короче слева)
+        float tuck = srch && bs.size() > 1 ? 8 * s : 0;
+        float cw = bs.size() * ph + 2 * pad - tuck;
         float x0 = clockLeft - 34 * s - cw;
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) capsule.getLayoutParams();
         lp.width = Math.round(cw);
@@ -919,7 +928,7 @@ public class MainActivity extends Activity {
         lp.topMargin = Math.round(topY);
         capsule.setLayoutParams(lp);
         slots.put(capsule, new RectF(x0, topY, x0 + cw, topY + ph));
-        for (int i = 0; i < bs.size(); i++) moveTo(bs.get(i), x0 + pad + i * ph, topY);
+        for (int i = 0; i < bs.size(); i++) moveTo(bs.get(i), x0 + pad + i * ph - (i > 0 ? tuck : 0), topY);
         fitWeather();       // капсула могла сдвинуться — от неё зависит предел ширины виджета погоды
     }
 
@@ -930,9 +939,11 @@ public class MainActivity extends Activity {
         place(shelfTitle, mx, 197 * s, W - 2 * mx, 90 * s * Math.max(1f, prefs.titleK()));
 
         appsHdr = UI.style(new OutlineText(this), L.t("ПРИЛОЖЕНИЯ"), 21 * s, 0x99FFFFFF, GlassView.MED, true);
+        appsHdr.fine();
         appsHdr.setLetterSpacing(0.2f);
         placeC(appsHdr, mx, gridTop() - pad - 48 * s, W - 2 * mx, 36 * s);
         setHdr = UI.style(new OutlineText(this), L.t("НАСТРОЙКИ"), 21 * s, 0x99FFFFFF, GlassView.MED, true);
+        setHdr.fine();
         setHdr.setLetterSpacing(0.2f);
         placeC(setHdr, mx, 500 * s, W - 2 * mx, 36 * s);
     }
@@ -1085,7 +1096,7 @@ public class MainActivity extends Activity {
     private String sigOf() {
         return prefs.hidden().toString() + prefs.order() + prefs.theme() + prefs.showDate()
                 + prefs.cols() + prefs.bgMode() + prefs.showSourceBtn() + prefs.showSearchBtn() + prefs.showVpnBtn() + prefs.showNetBtn() + prefs.showGearBtn() + prefs.showWeather() + prefs.panelTop()
-                + prefs.showTitle() + prefs.showHdrs() + prefs.clock12() + prefs.tileSize() + prefs.gridPin() + prefs.gridAlign() + prefs.glow() + prefs.readableText() + prefs.labelPos() + prefs.noPanel() + prefs.liquid();
+                + prefs.showTitle() + prefs.showHdrs() + prefs.clock12() + prefs.tileSize() + prefs.gridPin() + prefs.gridAlign() + prefs.glow() + prefs.readableText() + prefs.labelPos() + prefs.noPanel() + prefs.anim() + prefs.lightMode() + prefs.showAppsBtn();
     }
 
     /**
@@ -1219,7 +1230,7 @@ public class MainActivity extends Activity {
         if (mode == 1 && !Bg.has(this)) mode = 0;
         if (mode == 2 && !Bg.hasVideo(this)) mode = 0;
         bg.setMode(mode);
-        bg.setAccent(prefs.themeColor());
+        bg.setAccent(prefs.bgColor());
         if (mode == 2) {
             video.setVisibility(View.VISIBLE);
             video.setSource(Bg.videoFile(this));
@@ -1485,7 +1496,12 @@ public class MainActivity extends Activity {
         RectF t = new RectF(r.left - dx, r.top - dy, r.right + dx, r.bottom + dy);
         float rad = v instanceof GlassView ? ((GlassView) v).radius : 20 * s;
         hl.moveTo(t, Math.min(rad * (t.height() / r.height()), t.height() / 2f));
+        // растёт только при переходе выделения: повторная расстановка рамки на том же месте её не «дёргает»
+        if (UI.anim == Prefs.ANIM_SIMPLE && v != framed && sc > 1f) hl.pop(1f / sc);
+        else if (UI.anim != Prefs.ANIM_SIMPLE || v != framed) hl.settle();
+        framed = v;
     }
+    private View framed;        // на чём стояла рамка в прошлый раз
 
     /** Подкручивает прокрутку так, чтобы плитка с подсветкой целиком была видна. */
     private void ensureVisible(View v) {
@@ -1664,7 +1680,7 @@ public class MainActivity extends Activity {
         }
         SearchHelper.Provider ch = forcePick ? null : SearchHelper.chosen(prefs, ps);
         if (ch != null) { SearchHelper.launch(this, ch); return; }
-        show(GlassDialog.menu(this, L.t("Приложение для поиска"), SearchHelper.names(ps), i -> {
+        show(GlassDialog.menu(this, L.t("Приложение для поиска"), SearchHelper.names(ps), ps.indexOf(SearchHelper.chosen(prefs, ps)), i -> {
             prefs.setSearchApp(ps.get(i).key());
             SearchHelper.launch(this, ps.get(i));
         }));
@@ -1690,8 +1706,12 @@ public class MainActivity extends Activity {
             return;
         }
         String[] names = new String[cl.size()];
-        for (int i = 0; i < names.length; i++) names[i] = cl.get(i).label;
-        show(GlassDialog.menu(this, L.t("Клиент для VPN"), names, i -> {
+        int cur = 0;
+        for (int i = 0; i < names.length; i++) {
+            names[i] = cl.get(i).label;
+            if (cl.get(i).pkg.equals(prefs.vpnPkg())) cur = i;
+        }
+        show(GlassDialog.menu(this, L.t("Клиент для VPN"), names, cur, i -> {
             prefs.setVpnPkg(cl.get(i).pkg);
             VpnControl.toggle(this, cl.get(i).pkg, !vpn);
         }));
@@ -1966,8 +1986,11 @@ public class MainActivity extends Activity {
             bottom = Math.max(bottom, gap + weatherTextBounds.bottom);
         }
         float baseline = top <= bottom ? (hh - top - bottom) / 2f : hh / 2f;
-        v.text(c, a, x, baseline, hh * sa, ca, 1, Paint.Align.LEFT, mw);
+        // верхняя строка на пиксель левее: у крупных букв поле слева шире, и на глаз строки стоят не в одну линию
+        v.text(c, a, x - Math.max(1f, UI.scale(this)), baseline, hh * sa, ca, 1, Paint.Align.LEFT, mw);
+        v.weatherLine = true;
         v.text(c, b, x, baseline + gap, hh * sb, cb, 1, Paint.Align.LEFT, mw);
+        v.weatherLine = false;
     }
 
     private void paintWeatherPill(Canvas c, GlassView v) {

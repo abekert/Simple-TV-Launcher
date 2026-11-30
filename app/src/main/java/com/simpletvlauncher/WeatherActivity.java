@@ -162,11 +162,24 @@ public class WeatherActivity extends Activity {
         GlassView curP = panel(36);
         curP.painter = (c, v) -> {
             float hh = v.getHeight(), w = v.getWidth();
-            Icons.weather(c, cur.icon, hh * 0.3f, hh * 0.4f, hh * 0.2f, v.tp);
-            v.text(c, Weather.temp(cur.t), hh * 0.62f, hh * 0.5f, hh * 0.4f, 0xFFFFFFFF, 2, Paint.Align.LEFT, 0);
-            v.text(c, cur.desc, hh * 0.1f, hh * 0.75f, hh * 0.1f, 0xF2FFFFFF, 1, Paint.Align.LEFT, w - hh * 0.2f);
+            String now0 = Weather.temp(cur.t);
+            v.tp.setTypeface(GlassView.MED);
+            v.tp.setTextSize(hh * 0.4f * UI.fs);
+            android.graphics.Rect digits = new android.graphics.Rect();
+            v.tp.getTextBounds(now0, 0, now0.length(), digits);
+            // поля сверху и снизу равны боковому; значок и цифры стоят посередине между подписью и описанием
+            float mid = hh * 0.42f, base = mid - digits.exactCenterY();
+            android.graphics.RectF ib = new android.graphics.RectF();
+            Icons.weatherBounds(cur.icon, ib);
+            // строки стоят на тех же уровнях, что в соседней карточке; значок по высоте не больше цифр, чтобы не задеть подпись и описание
+            v.text(c, L.t("Сейчас"), hh * 0.1f, hh * HEAD_Y, hh * 0.115f, 0xFFFFFFFF, 2, Paint.Align.LEFT, w * 0.6f);
+            float r = Math.min(hh * 0.27f, Math.min(hh * 0.46f / ib.width(), digits.height() * 1.04f / ib.height()));
+            float left = hh * 0.1f;
+            Icons.weather(c, cur.icon, left - ib.left * r, mid - ib.centerY() * r, r, v.tp);
+            v.text(c, now0, hh * 0.65f, base, hh * 0.4f, 0xFFFFFFFF, 2, Paint.Align.LEFT, 0);
+            v.text(c, cur.desc, hh * 0.1f, hh * 0.725f, hh * 0.1f, 0xF2FFFFFF, 1, Paint.Align.LEFT, w - hh * 0.2f);
             String feel = cur.feel == null ? "" : L.t("Ощущается как ") + Weather.temp(cur.feel);
-            v.text(c, feel, hh * 0.1f, hh * 0.9f, hh * 0.085f, 0xA6FFFFFF, 1, Paint.Align.LEFT, w - hh * 0.2f);
+            v.text(c, feel, hh * 0.1f, hh * LAST_Y, hh * 0.085f, 0xA6FFFFFF, 1, Paint.Align.LEFT, w - hh * 0.2f);
         };
         put(content, curP, 96, 190, 760, 300);
 
@@ -192,8 +205,11 @@ public class WeatherActivity extends Activity {
             g.painter = (c, v) -> {
                 float hh = v.getHeight(), w = v.getWidth();
                 v.text(c, Weather.local(p, prefs.clock12() ? "h:mm a" : "HH:mm"), w / 2f, hh * 0.2f, hh * 0.13f, 0xB8FFFFFF, 1, Paint.Align.CENTER, 0);
-                Icons.weather(c, p.icon, w / 2f, hh * 0.41f, hh * 0.165f, v.tp);
-                v.text(c, Weather.temp(p.t), w / 2f, hh * 0.8f, hh * 0.19f, 0xFFFFFFFF, 2, Paint.Align.CENTER, 0);
+                android.graphics.RectF ib = new android.graphics.RectF();
+                Icons.weatherBounds(p.icon, ib);
+                float r = Math.min(hh * 0.27f, hh * 0.42f / ib.height());
+                Icons.weather(c, p.icon, w / 2f - ib.centerX() * r, hh * 0.48f - ib.centerY() * r, r, v.tp);
+                v.text(c, Weather.temp(p.t), w / 2f, hh * 0.89f, hh * 0.19f, 0xFFFFFFFF, 2, Paint.Align.CENTER, 0);
             };
             put(content, g, 96 + i * (hw + 16), hy, hw, 176);
         }
@@ -240,10 +256,17 @@ public class WeatherActivity extends Activity {
         float hh = v.getHeight(), w = v.getWidth();
         boolean isCur = p == d.cur;
         String head = isCur ? L.t("Сейчас") : cap(Weather.local(p, L.en() ? "EEEE, MMMM d" : "EEEE, d MMMM"));
-        v.text(c, head, hh * 0.1f, hh * 0.17f, hh * 0.115f, 0xFFFFFFFF, 2, Paint.Align.LEFT, w * 0.6f);
-        String tr = isCur ? Weather.temp(p.t) : Weather.temp(p.tMax != null ? p.tMax : p.t) + " / " + Weather.temp(p.tMin);
-        v.text(c, tr, w - hh * 0.1f, hh * 0.17f, hh * 0.115f, 0xFFFFFFFF, 2, Paint.Align.RIGHT, 0);
-        v.text(c, p.desc, hh * 0.1f, hh * 0.31f, hh * 0.085f, 0xB8FFFFFF, 1, Paint.Align.LEFT, w - hh * 0.2f);
+        float edge = w - hh * 0.1f, y0 = hh * HEAD_Y, left = edge;
+        if (isCur) {
+            left -= right(c, v, Weather.temp(p.t), edge, y0, 0.115f, 0xFFFFFFFF, 2);
+        } else {                // справа налево: «От −8°C   До −7°C»
+            left -= right(c, v, Weather.temp(p.tMax != null ? p.tMax : p.t), left, y0, 0.115f, 0xFFFFFFFF, 2) + hh * 0.03f;
+            left -= right(c, v, L.t("До"), left, y0, 0.08f, 0xB8FFFFFF, 1) + hh * 0.08f;
+            left -= right(c, v, Weather.temp(p.tMin), left, y0, 0.115f, 0xFFFFFFFF, 2) + hh * 0.03f;
+            left -= right(c, v, L.t("От"), left, y0, 0.08f, 0xB8FFFFFF, 1);
+        }
+        v.text(c, head, hh * 0.1f, y0, hh * 0.115f, 0xFFFFFFFF, 2, Paint.Align.LEFT, left - hh * 0.18f);
+        v.text(c, p.desc, hh * 0.1f, hh * 0.345f, hh * 0.085f, 0xB8FFFFFF, 1, Paint.Align.LEFT, w - hh * 0.2f);
 
         String[][] items = {
                 {L.t("Ощущается как"), Weather.temp(p.feel)},
@@ -257,16 +280,20 @@ public class WeatherActivity extends Activity {
         float col1X = hh * 0.1f + (w - hh * 0.2f) / 2f + hh * 0.2f;
         for (int i = 0; i < items.length; i++) {
             int col = i / 3, row = i % 3;
-            float x = col == 0 ? hh * 0.1f : col1X, y = hh * (0.5f + row * 0.15f);
+            float x = col == 0 ? hh * 0.1f : col1X, y = hh * (LAST_Y - (2 - row) * 0.15f);
             float right = col == 0 ? col1X - hh * 0.14f : w - hh * 0.1f;
             v.text(c, items[i][0], x, y, hh * 0.075f, 0x99FFFFFF, 1, Paint.Align.LEFT, 0);
             v.text(c, items[i][1], right, y, hh * 0.085f, 0xFFFFFFFF, 1, Paint.Align.RIGHT, 0);
         }
-        String sun = "";
-        Weather.Pt sp = d.cur;
-        if (sp.sunrise != null && sp.sunset != null) sun = L.t("Восход ") + sp.sunrise + L.t("  ·  Закат ") + sp.sunset;
-        else if (p.sunrise != null && p.sunset != null) sun = L.t("Восход ") + p.sunrise + L.t("  ·  Закат ") + p.sunset;
-        if (!sun.isEmpty()) v.text(c, sun, hh * 0.1f, hh * 0.95f, hh * 0.075f, 0x99FFFFFF, 1, Paint.Align.LEFT, w - hh * 0.2f);
+    }
+
+    /** Высота заголовков больших карточек и их нижней строки, в долях высоты карточки. */
+    private static final float HEAD_Y = 0.185f, LAST_Y = 0.875f;
+
+    /** Надпись, прижатая правым краем к x; возвращает её ширину. */
+    private static float right(Canvas c, GlassView v, String t, float x, float y, float size, int color, int style) {
+        v.text(c, t, x, y, v.getHeight() * size, color, style, Paint.Align.RIGHT, 0);
+        return v.tp.measureText(t);
     }
 
     private static String cap(String s) {

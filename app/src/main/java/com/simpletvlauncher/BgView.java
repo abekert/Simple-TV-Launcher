@@ -16,8 +16,7 @@ import java.util.Map;
 
 /**
  * Фон. На главном экране зависит от режима: 0 градиент, 1 картинка, 2 видео (само видео — VideoBg под этим слоем).
- * На остальных экранах (погода, приложения, настройки) — тот же фон, но размытый и неподвижный (если не выключено
- * в настройках): для видео берётся один кадр. Иначе — простой сплошной Material-фон.
+ * На остальных экранах (погода, приложения, настройки) — тот же фон, но размытый и неподвижный: для видео берётся один кадр.
  *
  * Градиент заранее рисуется в маленькую картинку (1/6 размера экрана) и дальше выводится как обычная текстура.
  */
@@ -26,8 +25,7 @@ public class BgView extends View {
 
     private int accent;
     private final boolean main;
-    private boolean solid;      // простой тёмный фон (остальные экраны без размытого фона)
-    private boolean soft;       // остальные экраны с размытым фоном рабочего стола
+    private final boolean soft;     // остальные экраны (не рабочий стол): тот же фон, но размытый
     private int mode = -1;
     private String sig = "";
     private final Paint p = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
@@ -47,14 +45,14 @@ public class BgView extends View {
         super(c);
         accent = color;
         main = c instanceof MainActivity;
-        solid = !main;
+        soft = !main;
         setFocusable(false);
         if (!main) refresh(color);
     }
 
     public void setMode(int mode) {
-        if (this.mode == mode && (cur != null || mode >= 1)) {
-            if (mode >= 1) reloadBackdrop();        // картинку или видео могли выбрать заново
+        if (this.mode == mode && (cur != null || picture(mode))) {
+            if (picture(mode)) reloadBackdrop();        // картинку или видео могли выбрать заново
             return;
         }
         this.mode = mode;
@@ -65,41 +63,40 @@ public class BgView extends View {
         syncLook();
     }
 
-    /** Остальные экраны: подхватить настройки (тот же фон размытым или простой тёмный). Ничего не делает, если ничего не изменилось. */
+    /** Остальные экраны: подхватить настройки фона. Ничего не делает, если ничего не изменилось. */
     public void refresh(int color) {
         if (main) { setAccent(color); return; }
         Context c = getContext();
+        LightWall.sync(c);
         Prefs pr = new Prefs(c);
-        boolean s = pr.bgAll();
-        int md = s ? pr.bgMode() : -1;
+        int md = pr.bgMode();
         if (md == 1 && !Bg.has(c)) md = 0;
         if (md == 2 && !Bg.hasVideo(c)) md = 0;
-        String sg = (s ? 1 : 0) + ":" + md + ":" + color + ":" + Bg.sig(c);
+        String sg = md + ":" + color + ":" + Bg.sig(c);
         if (sg.equals(sig)) return;
         sig = sg;
-        soft = s;
-        solid = !s;
         accent = color;
         mode = md;
         cur = null;
         backdrop = null;
         blurredBmp = null;
         build();
-        if (soft) {
-            Frost.bg = this;        // матовые панели на этом экране берут размытие из этого же фона
-            reloadBackdrop();
-        }
+        Frost.bg = this;            // матовые панели на этом экране берут размытие из этого же фона
+        reloadBackdrop();
         invalidate();
         syncLook();
     }
 
+    /** Режимы с файлом (картинка, видео); градиент и сплошной цвет рисуются из заготовки cur. */
+    private static boolean picture(int mode) { return mode == 1 || mode == 2; }
+
     /** Фон — картинка (на рабочем столе) или размытая картинка/кадр видео (на остальных экранах). */
     private boolean image() {
-        return !solid && (mode == 1 || (soft && mode == 2));
+        return mode == 1 || (soft && mode == 2);
     }
 
     public void reloadBackdrop() {
-        if (!solid && mode == 2) {
+        if (mode == 2) {
             loadFrame();
             return;
         }
@@ -112,6 +109,7 @@ public class BgView extends View {
             @Override public void done(Bitmap bmp) {
                 boolean fadeIt = wantFade && main && !soft && bmp != null && backdrop != null && bmp != backdrop && getWidth() > 0;
                 wantFade = false;
+                LightWall.measure(getContext(), bmp);
                 if (fadeIt) { startFade(bmp); return; }
                 cancelFade();
                 backdrop = bmp;
@@ -128,7 +126,6 @@ public class BgView extends View {
      * погоды, настроек или списка приложений фон сначала тёмный, а картинка появляется позже — это выглядит как моргание.
      */
     private void prepareSoft() {
-        if (!new Prefs(getContext()).bgAll()) return;
         Bg.requestSoft(getContext(), new Bg.Cb() {
             @Override public void done(Bitmap b) {}         // нужна только копия в кэше
         });
@@ -187,9 +184,10 @@ public class BgView extends View {
     private void loadFrame() {
         SoftVideo.request(getContext(), new SoftVideo.Cb() {
             @Override public void done(Bitmap frame) {
-                if (solid || mode != 2) return;
+                if (mode != 2) return;
                 backdrop = frame;
                 blurredBmp = null;
+                LightWall.measure(getContext(), frame);
                 if (frame != null) {
                     prepareStill();
                 } else if (soft) {          // видео не читается — на остальных экранах остаётся градиент
@@ -232,12 +230,14 @@ public class BgView extends View {
     boolean stillReady() {
         Bitmap src = stillSource();
         if (src == null || getWidth() == 0) return false;
-        Backdrop.ensureStill(src, getWidth(), getHeight(), mode == 0 ? 0 : dimAlpha(), sat());
-        return Backdrop.hasStill(Backdrop.stillKey(getWidth(), getHeight(), mode == 0 ? 0 : dimAlpha(), sat(), src));
+        Backdrop.ensureStill(src, getWidth(), getHeight(), stillDim(), sat());
+        return Backdrop.hasStill(Backdrop.stillKey(getWidth(), getHeight(), stillDim(), sat(), src));
     }
 
-    /** Насыщенность из настроек; для градиента и простого фона не применяется. */
-    private int sat() { return solid || mode < 1 ? 100 : new Prefs(getContext()).bgSat(); }
+    private int stillDim() { return picture(mode) ? dimAlpha() : 0; }
+
+    /** Насыщенность из настроек; для градиента и сплошного цвета не применяется. */
+    private int sat() { return !picture(mode) ? 100 : new Prefs(getContext()).bgSat(); }
 
     private int satCache = -1;
     private android.graphics.ColorMatrixColorFilter satFilter;
@@ -259,7 +259,8 @@ public class BgView extends View {
     /** Затемнение или насыщенность изменили в настройках: сбросить готовые копии фона и перерисовать всё сразу. */
     public void syncLook() {
         if (main) Frost.light = new Prefs(getContext()).glass() == 0;
-        int sg = (dimAlpha() << 8) | sat() | (mode << 20) | (UI.contrast ? 1 << 28 : 0) | (main ? new Prefs(getContext()).glass() << 24 : 0);
+        LightWall.sync(getContext());
+        int sg = (dimAlpha() << 8) | sat() | (mode << 20) | (UI.contrast ? 1 << 28 : 0) | (UI.shade ? 1 << 29 : 0) | (main ? new Prefs(getContext()).glass() << 24 : 0);
         if (sg == lookSig) return;
         lookSig = sg;
         blurredBmp = null;
@@ -274,7 +275,6 @@ public class BgView extends View {
 
     /** Из чего строится подложка меню: видео — детальный кадр, картинка — она сама, градиент — его заготовка. */
     private Bitmap stillSource() {
-        if (solid) return null;
         if (mode == 2) {
             if (backdrop == null) return null;
             Bitmap d = SoftVideo.detail();
@@ -326,9 +326,8 @@ public class BgView extends View {
 
     private void build() {
         int w = getWidth(), h = getHeight();
-        if (w == 0 || mode >= 1) return;
-        if (mode < 0 && !solid) return;
-        long key = ((long) (accent & 0xFFFFFFFFL) << 20) | ((long) w << 1) | (solid ? 1 : 0);
+        if (w == 0 || mode < 0 || picture(mode)) return;
+        long key = ((long) (accent & 0xFFFFFFFFL) << 20) | ((long) w << 2) | (mode == Prefs.BG_SOLID ? 2 : 0);
         Bitmap b;
         synchronized (CACHE) { b = CACHE.get(key); }
         if (b == null) {
@@ -341,23 +340,23 @@ public class BgView extends View {
     private Bitmap bake(int w, int h) {
         int bw = Math.max(8, w / DOWN), bh = Math.max(8, h / DOWN);
         Bitmap b = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
+        if (mode == Prefs.BG_SOLID) {     // сплошной цвет — такая же заготовка, только ровная: матовые панели и меню работают как с градиентом
+            b.eraseColor(accent);
+            return b;
+        }
         Canvas c = new Canvas(b);
         Paint q = new Paint(Paint.DITHER_FLAG);
-        c.drawColor(solid ? 0xFF0A0F1C : 0xFF07050B);
+        c.drawColor(0xFF07050B);
         Shader a = new RadialGradient(bw * 0.30f, bh * 0.30f, bw * 0.78f,
                 new int[]{ColorUtil.alpha(accent, 0xA0), ColorUtil.alpha(accent, 0x38), 0},
                 new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
         Shader d = new RadialGradient(bw * 0.92f, bh * 1.02f, bw * 0.6f,
                 new int[]{ColorUtil.alpha(ColorUtil.darker(accent, 0.8f), 0x78), 0},
                 new float[]{0f, 1f}, Shader.TileMode.CLAMP);
-        q.setAlpha(solid ? 150 : 255);
         q.setShader(a); c.drawRect(0, 0, bw, bh, q);
         q.setShader(d); c.drawRect(0, 0, bw, bh, q);
-        if (!solid) {
-            q.setAlpha(255);
-            q.setShader(new LinearGradient(0, bh * 0.45f, 0, bh, 0, 0x88000000, Shader.TileMode.CLAMP));
-            c.drawRect(0, 0, bw, bh, q);
-        }
+        q.setShader(new LinearGradient(0, bh * 0.45f, 0, bh, 0, 0x88000000, Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, bw, bh, q);
         return b;
     }
 
@@ -386,7 +385,7 @@ public class BgView extends View {
 
     @Override protected void onDraw(Canvas c) {
         int w = getWidth(), h = getHeight();
-        if (!solid && mode == 2 && !soft) {
+        if (mode == 2 && !soft) {
             if (Backdrop.capturing && backdrop != null) {       // снимок под меню: вместо живого видео — его кадр
                 c.drawColor(0xFF07050B);
                 cover(c, backdrop, w, h);
@@ -407,7 +406,7 @@ public class BgView extends View {
             }
             return;
         }
-        if (cur == null) { c.drawColor(solid ? 0xFF0A0F1C : 0xFF07050B); return; }
+        if (cur == null) { c.drawColor(0xFF07050B); return; }
         dst.set(0, 0, w, h);
         p.setAlpha(255);
         c.drawBitmap(cur, null, dst, p);

@@ -38,7 +38,70 @@ public final class Icons {
         } catch (Throwable t) { return null; }
     }
 
+    // ---------- обводка: как у светлого текста, но по внешнему силуэту значка ----------
+    private static float edge = 1f;                 // выступ обводки наружу, пиксели
+    private static final Paint MASK = new Paint(Paint.ANTI_ALIAS_FLAG), RING = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private static final java.util.LinkedHashMap<String, android.graphics.Bitmap> RINGS =
+            new java.util.LinkedHashMap<String, android.graphics.Bitmap>(32, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, android.graphics.Bitmap> e) {
+                    return size() > 64;
+                }
+            };
+
+    /**
+     * Кольцо вокруг значка. Значок (type, а при code != null — погодный) рисуется в картинку, силуэт раздвигается
+     * на edge во все стороны, и из него вырезается сам значок: под ним тёмного нет, а внутри составных рисунков
+     * (облако из кругов, шестерня) не появляется линий. Сила обводки следует прозрачности значка.
+     */
+    private static void outline(Canvas c, int type, String code, float cx, float cy, float r, int alpha) {
+        if (alpha == 0 || r < 1) return;
+        int half = (int) Math.ceil(r * 1.65f + edge) + 2, n = 2 * half + 1;
+        int ix = (int) Math.floor(cx), iy = (int) Math.floor(cy);
+        int qx = Math.round((cx - ix) * 4), qy = Math.round((cy - iy) * 4);     // положение внутри пикселя
+        String key = type + ":" + code + ":" + Math.round(r * 4) + ":" + qx + qy;
+        android.graphics.Bitmap ring;
+        synchronized (RINGS) {
+            ring = RINGS.get(key);
+            if (ring == null) {
+                android.graphics.Bitmap full = android.graphics.Bitmap.createBitmap(n, n, android.graphics.Bitmap.Config.ARGB_8888);
+                Canvas fc = new Canvas(full);
+                if (code != null) weatherShape(fc, code, half + qx / 4f, half + qy / 4f, r, MASK);
+                else shape(fc, type, half + qx / 4f, half + qy / 4f, r, MASK, 0xFFFFFFFF);
+                android.graphics.Bitmap a = full.extractAlpha();
+                full.recycle();
+                ring = android.graphics.Bitmap.createBitmap(n, n, android.graphics.Bitmap.Config.ALPHA_8);
+                Canvas rc = new Canvas(ring);
+                Paint q = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+                q.setColor(0xFF000000);
+                for (int i = 0; i < 8; i++) {
+                    double an = i * Math.PI / 4;
+                    rc.drawBitmap(a, (float) Math.cos(an) * edge, (float) Math.sin(an) * edge, q);
+                }
+                q.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT));
+                rc.drawBitmap(a, 0, 0, q);
+                a.recycle();
+                RINGS.put(key, ring);
+            }
+        }
+        RING.setColor(((UI.ICON_EDGE >>> 24) * alpha / 255) << 24);
+        c.drawBitmap(ring, ix - half, iy - half, RING);
+    }
+
+    /** Значок интерфейса; светлый получает обводку. */
+    public static void draw(Canvas c, int type, float cx, float cy, float r, Paint p, int color) {
+        if (UI.light(color)) outline(c, type, null, cx, cy, r, color >>> 24);
+        shape(c, type, cx, cy, r, p, color);
+    }
+
+    /** Погодная иконка по коду Gismeteo вида d_c2_r1_st / n_c1 / d, с обводкой. */
+    public static void weather(Canvas c, String code, float cx, float cy, float r, Paint p) {
+        if (code == null) code = "d";
+        outline(c, 0, code, cx, cy, r, 255);
+        weatherShape(c, code, cx, cy, r, p);
+    }
+
     public static void init(android.content.Context c) {
+        edge = Math.max(1f, UI.scale(c));
         if (refreshBmp == null) refreshBmp = vector(c, R.drawable.ic_refresh, 200, 200);
         if (gearBmp == null) gearBmp = vector(c, R.drawable.ic_gear, 192, 192);
         if (vpnBmp == null) vpnBmp = vector(c, R.drawable.ic_vpn, 320, 174);
@@ -126,10 +189,10 @@ public final class Icons {
     private static final RectF RF = new RectF();
     private static final Path PATH = new Path();
 
-    public static void draw(Canvas c, int type, float cx, float cy, float r, Paint p, int color) {
+    private static void shape(Canvas c, int type, float cx, float cy, float r, Paint p, int color) {
         if (type == ETH_NOINET) {
             // Ethernet с белой косой чертой (как у Wi-Fi без подключения): кабель подключён, а интернета нет
-            draw(c, ETH, cx, cy, r, p, color);
+            shape(c, ETH, cx, cy, r, p, color);
             p.setShader(null);
             p.setColor(color);
             p.setStyle(Paint.Style.STROKE);
@@ -224,7 +287,7 @@ public final class Icons {
                     break;
                 }
                 // запасной вариант: три буквы «VPN»
-                p.setStyle(Paint.Style.FILL);
+                UI.crisp(p);
                 p.setTypeface(GlassView.MED);
                 p.setTextAlign(Paint.Align.CENTER);
                 p.setTextSize(r * 1.05f);
@@ -468,9 +531,33 @@ public final class Icons {
         p.setStyle(Paint.Style.FILL);
     }
 
-    /** Погодная иконка по коду Gismeteo вида d_c2_r1_st / n_c1 / d. */
-    public static void weather(Canvas c, String code, float cx, float cy, float r, Paint p) {
+    /**
+     * Видимые границы значка погоды в долях r от его центра: у разных состояний рисунок смещён по-разному,
+     * а крупный значок надо ставить ровно по краю и по середине соседнего текста.
+     */
+    static void weatherBounds(String code, RectF out) {
         if (code == null) code = "d";
+        int cl = 0;
+        boolean precip = false, storm = false;
+        for (String t : code.split("_")) {
+            if (t.equals("st")) storm = true;
+            else if (t.startsWith("rs") && t.length() == 3) precip |= t.charAt(2) > '0';
+            else if (t.startsWith("c") && t.length() == 2) cl = t.charAt(1) - '0';
+            else if ((t.startsWith("r") || t.startsWith("s")) && t.length() == 2) precip |= t.charAt(1) > '0';
+        }
+        boolean cloud = cl > 0 || precip || storm;
+        if (!cloud) {                                       // солнце с лучами или месяц
+            if (code.startsWith("n")) out.set(-0.58f, -0.58f, 0.58f, 0.58f);
+            else out.set(-1.0f, -1.0f, 1.0f, 1.0f);
+            return;
+        }
+        float ox = cl < 3 ? 0.1f : 0f, oy = precip || storm ? -0.12f : 0.1f;
+        float bottom = oy + (storm ? 1.24f : precip ? 0.96f : 0.48f);
+        out.set(-0.66f + ox, -0.54f + oy, 0.78f + ox, bottom);
+        if (cl < 3) out.union(-0.84f, -0.84f, 0.08f, 0.08f);
+    }
+
+    private static void weatherShape(Canvas c, String code, float cx, float cy, float r, Paint p) {
         boolean night = code.startsWith("n");
         int cl = 0, rain = 0, snow = 0, mix = 0;
         boolean storm = false;

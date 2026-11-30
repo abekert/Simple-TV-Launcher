@@ -40,7 +40,7 @@ public final class Backup {
         public Uri uri;
         public String name;
         public long time;
-        public String bg = "", grid = "", pos = "", glow = "";
+        public String bg = "", grid = "", pos = "", look = "";
         public boolean ok = true;          // false: файл есть, но восстановить из него нельзя
         public String problem = "";
     }
@@ -107,7 +107,7 @@ public final class Backup {
         return fallback;
     }
 
-    private static final String[] BG_NAMES = {"градиент", "картинка", "видеофайл"};
+    private static final String[] BG_NAMES = {"градиент", "картинка", "видеофайл", "сплошной цвет"};
 
     /** Читает копию и заполняет описание: тип фона и сетка. Если прочитать нельзя — помечает, что восстановить её не получится. */
     /** Описание копии, выбранной вручную через системный проводник. */
@@ -144,7 +144,7 @@ public final class Backup {
             int mode = 0;
             if (root.has("bgMode2")) mode = root.getJSONObject("bgMode2").optInt("v", 0);
             else if (root.has("bgMode")) { int o = root.getJSONObject("bgMode").optInt("v", 0); mode = o == 2 ? 1 : o == 3 ? 2 : 0; }
-            mode = Math.max(0, Math.min(2, mode));
+            mode = Math.max(0, Math.min(Prefs.BG_SOLID, mode));
             String bg = L.t(BG_NAMES[mode]);
             if (mode == 1 && !jpg) bg += L.t(" (файла нет)");
             if (mode == 2 && !mp4) bg += L.t(" (файла нет)");
@@ -163,14 +163,14 @@ public final class Backup {
             tile = Math.max(0, Math.min(Prefs.TILE_NAMES.length - 1, tile));
             int pin = Math.max(0, Math.min(2, intOf(root, "gridPin", 0)));
             int al = intOf(root, "gridAlign", 0) == 1 ? 1 : 0;
-            boolean gl = root.has("glow") && root.getJSONObject("glow").optBoolean("v", false);
+            String anim = L.t(new String[]{"выкл", "простые", "tvOS"}[animOf(root)]);
             boolean showTitle = !root.has("showTitle") || root.getJSONObject("showTitle").optBoolean("v", true);
             int font = Math.max(0, Math.min(2, intOf(root, "font", 1)));
             java.util.Locale lc = L.locale();
             String shape = L.t(intOf(root, "tileShape", 0) == 1 ? "Квадрат" : "Баннер").toLowerCase(lc);
             it.grid = L.t("Сетка: ") + cols + L.t(" в ряду") + " \u00b7 " + L.t("плитки: ") + shape + " \u00b7 " + L.t("размер: ") + L.t(Prefs.TILE_NAMES[tile]).toLowerCase(lc) + " \u00b7 " + L.t("названия: ") + L.t(showTitle ? "вкл" : "выкл");
             it.pos = L.t("Положение: ") + L.t(Prefs.PIN_NAMES[pin]).toLowerCase(lc) + " \u00b7 " + L.t("центровка: ") + L.t(Prefs.ALIGN_NAMES[al]).toLowerCase(lc);
-            it.glow = L.t("Свечение: ") + L.t(gl ? "включено" : "выключено") + " \u00b7 " + L.t("шрифт: ") + L.t(Prefs.FONT_NAMES[font]).toLowerCase(lc)
+            it.look = L.t("Анимации: ") + anim + " \u00b7 " + L.t("шрифт: ") + L.t(Prefs.FONT_NAMES[font]).toLowerCase(lc)
                     // подложка включена, пока в копии не стоит «Скрыть подложку приложений»
                     + " \u00b7 " + L.t("подложка: ") + L.t(root.has("noPanel") && root.getJSONObject("noPanel").optBoolean("v", false) ? "выкл" : "вкл");
         } catch (Throwable t) {
@@ -178,6 +178,15 @@ public final class Backup {
             it.problem = L.t("Файл повреждён или создан другой версией, прочитать его не удалось");
         }
     }
+    /** Какие анимации будут после восстановления копии: то же правило, что у Prefs, в том числе для копий старых версий. */
+    private static int animOf(JSONObject root) throws Exception {
+        boolean chosen = root.has("liquid");        // любой ручной выбор записывает и эту настройку
+        if (!root.has("animDef2") && !chosen) return Prefs.ANIM_SIMPLE;
+        boolean liquid = chosen && root.getJSONObject("liquid").optBoolean("v", false);
+        int v = intOf(root, "anim", liquid ? Prefs.ANIM_TVOS : Prefs.ANIM_NONE);
+        return Math.max(Prefs.ANIM_NONE, Math.min(Prefs.ANIM_TVOS, v));
+    }
+
     /** Целое значение настройки из копии (если её там нет — значение по умолчанию, как и при восстановлении). */
     private static int intOf(JSONObject root, String key, int def) throws Exception {
         return root.has(key) ? root.getJSONObject(key).optInt("v", def) : def;
@@ -279,6 +288,20 @@ public final class Backup {
         if (gotJpg) { bj.delete(); jpg.renameTo(bj); } else { bj.delete(); jpg.delete(); }
         if (gotMp4) { bv.delete(); mp4.renameTo(bv); } else { bv.delete(); mp4.delete(); }
         Bg.clearCache();
+    }
+
+    /**
+     * Лаунчер как после новой установки: все настройки (и PIN-код) и свои копии фона удаляются. Резервные копии в
+     * «Загрузках» и скачанные обои в общей памяти остаются.
+     */
+    static void factoryReset(Context c) {
+        // «srcInit»: без этой пометки обновлённая установка приняла бы пустые настройки за переход со старой версии
+        new Prefs(c).raw().edit().clear().putBoolean("srcInit", true).commit();
+        for (String n : new String[]{"bg.jpg", "bg.jpg.tmp", "bg.jpg.new", "bg.mp4", "bg.mp4.new", "bg.tmp", "bgv.png", "bgvd.png"})
+            new File(c.getFilesDir(), n).delete();
+        Bg.clearCache();
+        new Prefs(c);       // начальные значения — и в настройках, и в UI
+        L.init(c);
     }
 
     private static void copy(InputStream in, OutputStream out) throws Exception {

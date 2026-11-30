@@ -2,7 +2,7 @@
 
 **English** | [Русский](README.ru.md) | [Українська](README.ua.md)
 
-A lightweight tvOS-style Android TV launcher with a frosted-glass look: app tiles, weather, quick settings. No AndroidX, about 175 KB.
+A lightweight tvOS-style Android TV launcher with a frosted-glass look: app tiles, weather, quick settings. No AndroidX, about 180 KB.
 
 <img width="1920" height="1080" alt="photo_1_2026-11-20_23-49-09" src="https://github.com/user-attachments/assets/bdc50171-cd1f-4d2b-9eb2-0d3adc442961" />
 <img width="1920" height="1080" alt="photo_2_2026-11-20_23-49-10" src="https://github.com/user-attachments/assets/55f39c73-cec2-42e0-9300-83f936d00d95" />
@@ -20,23 +20,54 @@ A lightweight tvOS-style Android TV launcher with a frosted-glass look: app tile
 <img width="1920" height="1080" alt="photo_9_2026-11-20_23-49-10" src="https://github.com/user-attachments/assets/ec2aaceb-6579-4fc5-a386-59ba31de55d1" />
 </details>
 
-**Download:** [latest release](https://github.com/J0NGLES/Simple-TV-Launcher/releases/latest) · **Discussion (Russian):** [4PDA](https://4pda.to/forum/index.php?showtopic=1129772)
+**Download:** [latest release](https://github.com/dns-25/Simple-TV-Launcher/releases/latest) · **Discussion (Russian):** [4PDA](https://4pda.to/forum/index.php?showtopic=1129772)
 
 ## Features
-- App tiles with sorting, hiding, favorites, custom app names and a configurable grid: tile size (Auto to Huge), grid position (top / center / bottom), fit-width or centered tile alignment, labels on the left / center / right, banner or square-icon tiles, optionally no panel behind apps, optional cyclic navigation within a row
-- Optional cyclic vertical scrolling in settings, the "All apps" list and context menus
-- Wallpapers (image, video, gradient), adjustable blur, dimming and saturation, optional glow around the selected tile, optional high-contrast text
-- Online wallpaper catalog from wallhaven.cc with themes; auto-change from a local folder or the online catalog (every 5 minutes at the most often), with a limit on stored downloads and protection for favorite wallpapers
-- The Home button returns the selection to the tile of the app you just left
-- Three glass effect levels, up to 15 square icons per row and optional tvOS-style animations (off by default): a glass highlight with springy motion across the home screen, menus, weather and settings
-- Weather (MET Norway, 7Timer, Bright Sky); metric / US / UK units
+
+**Free, lightweight and fast.** No channels, no recommendations, no extra services and no ads.
+
+### Customization
+- A configurable grid: banner or square-icon tiles, tile size from Auto to Huge, up to 15 square icons per row, grid position (top / center / bottom), fit-width or centered alignment, names and labels on the left / center / right, optionally no panel behind apps
+- Move tiles around, sort them back alphabetically, hide apps, mark favorites and give apps custom names; hide or favorite several apps at once
+- Show or hide the date, the selected app name (with adjustable size), category labels, the weather widget and the top capsule buttons (search, input source, VPN, network, "All apps", system settings)
+- The bottom panel buttons can be moved to the top capsule
+- Font size (4 steps), three glass effect levels, optional glow around the selected tile, optional high-contrast text
+- Optional cyclic navigation within a row, and cyclic vertical scrolling in settings, the "All apps" list and context menus
+- The "All apps" menu with an app context menu (open, favorite, hide, rename, PIN protection, uninstall, app info); apps can optionally open with a single press (hold for the menu)
+
+### Backgrounds and colors
+- Solid fills, gradients, images or video, with adjustable saturation, blur and dimming. The design of the whole launcher follows the chosen background
+- Interface colors adapt to light wallpapers: darker glass with a black edge and a soft haze behind text ("Auto", "On" or "Off")
+- Wallpaper downloads from the online [Wallhaven](https://wallhaven.cc) catalog with themes and sorting: set as background right away or just save
+- Auto-change of the home screen wallpaper from a local folder or the online catalog at any interval from 5 seconds to months (under 5 minutes is not recommended for the online catalog because of the API limit); switch to the next image or keep the current one, limit how many downloads are stored and protect favorites from deletion
+
+### Animations
+- Several styles to choose from, on every screen: simple (on by default) or tvOS-style with glass and adjustable bounce. They can also be turned off
+
+### Weather
+- Built-in forecast: current conditions, the coming hours and days, wind, humidity, pressure and precipitation
+- Sources: MET Norway, 7Timer, Bright Sky; city search
+- Metric, US and UK units
+
+### Quick access
+- VPN / DPI from the top panel, with a choice of client
+- Voice search through a chosen app
+- Input source switching
 - Network indicator with a crossed-out icon when there is no internet access
-- Voice search via a chosen app, VPN and DPI client picker
-- Parental control (PIN) and "Granny mode"
-- Launch an app or return to the home screen when the device wakes from sleep; launch an app at boot
-- Font size (4 steps), 12/24-hour clock
-- Settings backup and restore
-- Russian, English and Ukrainian UI (follows the system language)
+
+### Parental control
+- PIN protection for selected apps
+- "Granny mode": locks the "All apps" menu, system and launcher settings, network settings and app menus against accidental changes
+
+### System
+- The Home button opens the launcher (requires accessibility) and returns the selection to the tile of the app you just left
+- Autostart at boot, return to the home screen on wake, launch a chosen app at boot or on wake
+- Can be forced as the default launcher via ADB or root
+
+### Backup and languages
+- Backups with a clear description of what each saved version contains, restore, and a reset to factory settings
+- Russian, Ukrainian and English UI (follows the system language or can be chosen manually), 12/24-hour clock
+
 ## Wallpapers
 A [wallpaper pack on Google Drive](https://drive.google.com/file/d/1ou_BwechTGbiR9tA5E9WUOuZsPeq6Zew/) for the home screen. Their color and texture shape the look of the whole launcher, so try them together with blur, dimming and saturation. Video backgrounds can be found, for example, [here](https://ihaqdonate.com/resources/backgrounds); converting them to mp4 keeps them small and makes sure the launcher picks them up. Just put wallpapers and video backgrounds into internal storage and the app will find them.
 

@@ -75,6 +75,22 @@ public class HighlightView extends View {
         upd();
     }
 
+    /** Простые анимации: рамка растёт вместе с плиткой, начиная с доли from своего размера. */
+    public void pop(float from) {
+        animate().cancel();
+        setScaleX(from);
+        setScaleY(from);
+        animate().scaleX(1f).scaleY(1f).setDuration(GlassView.SIMPLE_MS)
+                .setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator()).start();
+    }
+
+    /** Рамка встаёт сразу в полный размер. */
+    public void settle() {
+        animate().cancel();
+        setScaleX(1f);
+        setScaleY(1f);
+    }
+
     public void hide() {
         setVisibility(INVISIBLE);
     }

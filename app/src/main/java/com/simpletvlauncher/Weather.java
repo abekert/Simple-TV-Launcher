@@ -29,7 +29,7 @@ public final class Weather {
         public long unix;
         public int off;                 // смещение часового пояса, минуты
         public Double t, tMin, tMax, feel, wind, windDeg, hum, press, prec;
-        public String icon, desc, sunrise, sunset;
+        public String icon, desc;
     }
 
     public static class Data {
@@ -122,24 +122,12 @@ public final class Weather {
         p.hum = first(num(o, "humidity", "percent"), num(o, "humidity", "percent", "avg"));
         p.press = first(num(o, "pressure", "mm_hg_atm"), num(o, "pressure", "mm_hg_atm", "max"));
         p.prec = num(o, "precipitation", "amount");
-        JSONObject sun = sub(sub(o, "astronomy"), "sun");
-        if (sun != null) {
-            p.sunrise = hhmm(sun.optString("sunrise", ""));
-            p.sunset = hhmm(sun.optString("sunset", ""));
-        }
         return p;
     }
-
-    private static JSONObject sub(JSONObject o, String k) { return o == null ? null : o.optJSONObject(k); }
 
     private static Double first(Double... v) {
         for (Double x : v) if (x != null) return x;
         return null;
-    }
-
-    private static String hhmm(String iso) {
-        // "2023-08-22T05:14:02+03:00" -> "05:14" (местное время точки)
-        return iso.length() >= 16 && iso.charAt(10) == 'T' ? iso.substring(11, 16) : null;
     }
 
     static Double num(JSONObject o, String... path) {

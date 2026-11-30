@@ -234,6 +234,7 @@ public class BgPickerActivity extends Activity {
             final GlassView g = new GlassView(this);
             g.radius = 20 * s;
             g.focusScale = 1.05f;
+            g.photo = true;
             g.painter = (c, v) -> paintThumb(c, v, img);
             g.setOnClickListener(v -> choose(img.uri));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Math.round(tw), Math.round(th));
@@ -303,7 +304,7 @@ public class BgPickerActivity extends Activity {
         final List<String> names = new ArrayList<>();
         names.add(L.t("Все папки"));
         names.addAll(set);
-        GlassDialog.menu(this, L.t("Папка"), names.toArray(new String[0]), i -> {
+        GlassDialog.menu(this, L.t("Папка"), names.toArray(new String[0]), bucket == null ? 0 : names.indexOf(bucket), i -> {
             bucket = i == 0 ? null : names.get(i);
             populate();
         }).show();

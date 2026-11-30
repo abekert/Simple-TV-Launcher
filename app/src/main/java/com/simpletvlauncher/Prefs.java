@@ -19,6 +19,10 @@ public class Prefs {
     public Prefs(Context c) {
         ctx = c.getApplicationContext();
         sp = ctx.getSharedPreferences("glasstv", Context.MODE_PRIVATE);
+        initAnim();
+        // Инверсия на светлых обоях один раз переводится в «Авто» у всех, и у тех, кто выбирал другое; дальше действует выбор
+        // пользователя. В копии прежней версии пометки нет, поэтому после восстановления из неё тоже будет «Авто».
+        if (!sp.contains("lightAuto")) sp.edit().putBoolean("lightAuto", true).remove("lightMode").apply();
         // Кнопка источника сигнала теперь по умолчанию зависит от наличия HDMI-входов. Тем, кто обновился с прошлой версии
         // и ничего не меняло, кнопка остаётся видимой, как и была.
         if (!sp.contains("srcInit")) {
@@ -34,10 +38,26 @@ public class Prefs {
         UI.fs = FONT_K[fontSize()];
         UI.contrast = readableText();
         if (liquid() && glow()) setGlow(false);     // оба могли остаться включёнными в настройках прежней сборки
-        UI.tvos = liquid();
+        UI.anim = anim();
+        UI.tvos = UI.anim == ANIM_TVOS;
+        UI.bounce = bounce();
     }
 
     public SharedPreferences raw() { return sp; }
+
+    /**
+     * Анимации по умолчанию — простые, и на новой установке, и у тех, кто настройку сам не менял. Выбор пользователя виден
+     * по записи «liquid»: её делает любое переключение (в прежних версиях это был единственный переключатель). Тогда остаётся
+     * то, что выбрано: tvOS, простые или без анимаций. Проверяется один раз; в копии прежней версии пометки «animDef2» нет,
+     * поэтому после восстановления из неё проверка повторится.
+     */
+    private void initAnim() {
+        if (sp.contains("animDef2")) return;
+        SharedPreferences.Editor e = sp.edit().putBoolean("animDef2", true);
+        if (!sp.contains("liquid")) e.putInt("anim", ANIM_SIMPLE);
+        else if (!sp.contains("anim")) e.putInt("anim", sp.getBoolean("liquid", false) ? ANIM_TVOS : ANIM_NONE);
+        e.apply();
+    }
 
     // ---- единицы измерения погоды ----
     /** 0 авто (по региону системы), 1 метрические, 2 США, 3 Великобритания. */
@@ -53,16 +73,15 @@ public class Prefs {
         Weather.units = u - 1;
     }
 
-    public static final String[] BG_MODES = {"Градиент", "Изображение", "Видеофайл"};
-    /** 0 градиент, 1 картинка, 2 видео. Настройки старых версий переносятся в новую нумерацию. */
+    public static final String[] BG_MODES = {"Градиент", "Изображение", "Видеофайл", "Сплошной цвет"};
+    public static final int BG_SOLID = 3;
+    /** 0 градиент, 1 картинка, 2 видео, 3 сплошной цвет. Настройки старых версий переносятся в новую нумерацию. */
     public int bgMode() {
-        if (sp.contains("bgMode2")) return Math.max(0, Math.min(2, sp.getInt("bgMode2", 0)));
+        if (sp.contains("bgMode2")) return Math.max(0, Math.min(BG_SOLID, sp.getInt("bgMode2", 0)));
         int old = sp.getInt("bgMode", 0);
         return old == 2 ? 1 : old == 3 ? 2 : 0;
     }
     public void setBgMode(int v) { sp.edit().putInt("bgMode2", v).apply(); }
-    /** Тот же фон (размытый) на экранах погоды, приложений и настроек. */
-    public boolean bgAll() { return true; }      // тот же фон, размытый, на остальных экранах — всегда
     /** Кнопка «Домой» ведёт в этот лаунчер (через службу спецвозможностей; по умолчанию да). */
     public boolean homeKey() { return sp.getBoolean("homeKey", true); }
     public void setHomeKey(boolean v) { sp.edit().putBoolean("homeKey", v).apply(); }
@@ -72,7 +91,6 @@ public class Prefs {
     /** Приложение, которое запускается при включении устройства (пакет; пусто — не запускать). */
     public String autoApp() { return sp.getString("autoApp", ""); }
     public void setAutoApp(String v) { sp.edit().putString("autoApp", v).apply(); }
-    /** Открывать приложение автозапуска и после выхода устройства из сна (по умолчанию нет). */
     public boolean showTitle() { return sp.getBoolean("showTitle", true); }
     public void setShowTitle(boolean v) { sp.edit().putBoolean("showTitle", v).apply(); }
     public boolean showHdrs() { return sp.getBoolean("showHdrs", true); }
@@ -80,9 +98,10 @@ public class Prefs {
     /** «Контрастные надписи» (см. UI.contrast). */
     public boolean readableText() { return sp.getBoolean("readableText", false); }
     public void setReadableText(boolean v) { sp.edit().putBoolean("readableText", v).apply(); UI.contrast = v; }
-    /** Возврат на главный экран лаунчера при выходе из сна (по умолчанию включён, если не выбран запуск приложения). */
+    /** Возврат на главный экран лаунчера при выходе из сна (по умолчанию нет). */
     public boolean wakeHome() { return sp.getBoolean("wakeHome", false); }
     public void setWakeHome(boolean v) { sp.edit().putBoolean("wakeHome", v).apply(); }
+    /** Открывать приложение автозапуска и после выхода устройства из сна (по умолчанию нет). */
     public boolean wakeApp() { return sp.getBoolean("wakeApp", false); }
     public void setWakeApp(boolean v) { sp.edit().putBoolean("wakeApp", v).apply(); }
     /** 12-часовой формат времени. Пока пользователь не выбрал сам — включён с английским языком приложения и выключен с русским. */
@@ -136,19 +155,50 @@ public class Prefs {
     /** Вертикальные списки (настройки, «Все приложения», меню) прокручиваются по кругу. */
     public boolean cycleLists() { return sp.getBoolean("cycleLists", false); }
     public void setCycleLists(boolean v) { sp.edit().putBoolean("cycleLists", v).apply(); }
-    /** Анимации в стиле tvOS («жидкое стекло» за выделением на всех экранах). */
-    public boolean liquid() { return sp.getBoolean("liquid", false); }
-    /** Свечение плитки с этими анимациями несовместимо: включение одного выключает другое. */
-    public void setLiquid(boolean v) {
-        SharedPreferences.Editor e = sp.edit().putBoolean("liquid", v);
-        if (v) e.putBoolean("glow", false);
-        e.apply();
-        UI.tvos = v;
+    /** Анимации выделения: 0 нет, 1 простые (выбранное плавно растёт), 2 в стиле tvOS («жидкое стекло»). */
+    public static final int ANIM_NONE = 0, ANIM_SIMPLE = 1, ANIM_TVOS = 2;
+    public static final String[] ANIM_NAMES = {"Нет", "Простые анимации", "Анимации tvOS"};
+    // в прежних версиях был только переключатель «liquid»: пока новая настройка не сохранена, режим берётся из него
+    public int anim() {
+        if (sp.contains("anim")) return Math.max(ANIM_NONE, Math.min(ANIM_TVOS, sp.getInt("anim", ANIM_NONE)));
+        return sp.getBoolean("liquid", false) ? ANIM_TVOS : ANIM_NONE;
     }
+    /** Свечение плитки с анимациями tvOS несовместимо: включение одного выключает другое. */
+    public void setAnim(int v) {
+        SharedPreferences.Editor e = sp.edit().putInt("anim", v).putBoolean("liquid", v == ANIM_TVOS);
+        if (v == ANIM_TVOS) e.putBoolean("glow", false);
+        e.apply();
+        UI.anim = v;
+        UI.tvos = v == ANIM_TVOS;
+    }
+    /** Анимации в стиле tvOS («жидкое стекло» за выделением на всех экранах). */
+    public boolean liquid() { return anim() == ANIM_TVOS; }
+
+    /** Отскок в анимациях tvOS: 0 без отскока, 1 слабый (по умолчанию), 2 сильный (как в версии 1.7). */
+    public static final String[] BOUNCE_NAMES = {"Без отскока", "Слабый", "Сильный"};
+    public int bounce() { return Math.max(0, Math.min(2, sp.getInt("bounce", 1))); }
+    public void setBounce(int v) { sp.edit().putInt("bounce", v).apply(); UI.bounce = v; }
+
+    /** Режим для светлых обоев (см. LightWall): сам по яркости обоев, всегда или никогда. */
+    public static final int LIGHT_AUTO = 0, LIGHT_ON = 1, LIGHT_OFF = 2;
+    public static final String[] LIGHT_NAMES = {"Авто", "Вкл", "Выкл"};
+    public int lightMode() { return Math.max(LIGHT_AUTO, Math.min(LIGHT_OFF, sp.getInt("lightMode", LIGHT_AUTO))); }
+    public void setLightMode(int v) { sp.edit().putInt("lightMode", v).apply(); }
+    /** Яркость нынешних обоев там, где стоят элементы, 0…255. */
+    public int wallLuma() { return sp.getInt("wallLuma", 0); }
+    public void setWallLuma(int v) { sp.edit().putInt("wallLuma", v).apply(); }
+
+    /** Меню «Все приложения»: нажатие сразу открывает приложение, меню действий — по удержанию. */
+    public boolean oneTap() { return sp.getBoolean("oneTap", false); }
+    public void setOneTap(boolean v) { sp.edit().putBoolean("oneTap", v).apply(); }
+
+    /** Кнопка «Все приложения» в верхней капсуле (когда кнопки настроек перенесены туда). */
+    public boolean showAppsBtn() { return sp.getBoolean("showAppsBtn", true); }
+    public void setShowAppsBtn(boolean v) { sp.edit().putBoolean("showAppsBtn", v).apply(); }
     /** Переливающееся свечение вокруг выбранной плитки вместо обычной белой обводки. */
     public boolean glow() { return sp.getBoolean("glow", false); }
     public void setGlow(boolean v) {
-        if (v) setLiquid(false);
+        if (v && anim() == ANIM_TVOS) setAnim(ANIM_NONE);
         sp.edit().putBoolean("glow", v).apply();
     }
 
@@ -165,14 +215,12 @@ public class Prefs {
     public void setTitleSize(int v) { sp.edit().putInt("titleSz", v).apply(); }
     public float titleK() { return TITLE_K[titleSize()]; }
 
-
     /** Форма плиток на главном экране: 0 баннеры 16:9, 1 квадратные значки со скруглёнными углами. */
     public static final String[] SHAPE_NAMES = {"Баннеры", "Квадратные значки"};
     public static final float[] SQUARE_W = {0, 96, 120, 145, 175, 215, 260};      // сторона квадратной плитки для размеров из TILE_NAMES, в условных пикселях
     public int tileShape() { return sp.getInt("tileShape", 0) == 1 ? 1 : 0; }
     public void setTileShape(int v) { sp.edit().putInt("tileShape", v).apply(); }
 
-    /** Избранные приложения («Все приложения» показывает их первыми): пакеты в порядке пользователя. */
     /** Имена, которые пользователь задал приложениям сам: пакет → имя (хранятся одной строкой JSON и попадают в резервную копию). */
     public String appNamesRaw() { return sp.getString("appNames", ""); }
     public java.util.Map<String, String> appNames() {
@@ -193,6 +241,7 @@ public class Prefs {
         sp.edit().putString("appNames", new org.json.JSONObject(m).toString()).apply();
     }
 
+    /** Избранные приложения («Все приложения» показывает их первыми): пакеты в порядке пользователя. */
     public List<String> favs() { return split(sp.getString("favs", "")); }
     public void setFavs(List<String> l) { sp.edit().putString("favs", join(l)).apply(); }
 
@@ -227,25 +276,28 @@ public class Prefs {
         return r;
     }
 
-    /** Кнопки «Все приложения» и «Лаунчер» стоят вверху, нижней панели «Настройки» нет. */
     /** Без стеклянной подложки и рамки под плитками приложений: надписи и просветы тогда считаются по самим плиткам. */
     public boolean noPanel() { return sp.getBoolean("noPanel", false); }
     public void setNoPanel(boolean v) { sp.edit().putBoolean("noPanel", v).apply(); }
+    /** Кнопки «Все приложения» и «Лаунчер» стоят вверху, нижней панели «Настройки» нет. */
     public boolean panelTop() { return sp.getBoolean("panelTop", false); }
     public void setPanelTop(boolean v) { sp.edit().putBoolean("panelTop", v).apply(); }
 
     // ---- автосмена обоев ----
-    /** Интервалы смены, секунды: 5 минут, полчаса, час, 3, 6, 12, 24, 48 часов, неделя, две недели, месяц. */
+    /** Интервалы из прежних версий, секунды: по ним переводится сохранённый тогда номер в списке. */
     public static final long[] WP_SEC = {300, 1800, 3600, 10800, 21600, 43200, 86400, 172800, 604800, 1209600, 2592000};
-    public static final String[] WP_NAMES = {"5 минут", "30 минут", "1 час", "3 часа", "6 часов", "12 часов", "24 часа", "48 часов", "1 неделя", "2 недели", "1 месяц"};
-    public int wpInterval() {
+    private int wpPreset() {
         // «wpInt4» — номер в нынешнем списке. В «wpInt3» первым был интервал 30 минут (сдвиг на один вперёд), в ещё более старом
         // «wpInt2» — 10 секунд: его номера совпадают с нынешними, а сами 10 секунд превращаются в 5 минут. По умолчанию — 24 часа.
         int v = sp.contains("wpInt4") ? sp.getInt("wpInt4", 6) : sp.contains("wpInt3") ? sp.getInt("wpInt3", 5) + 1 : sp.getInt("wpInt2", 6);
         return Math.max(0, Math.min(WP_SEC.length - 1, v));
     }
-    public void setWpInterval(int v) { sp.edit().putInt("wpInt4", v).apply(); }
-    public long wpIntervalMs() { return WP_SEC[wpInterval()] * 1000L; }
+    /** Короче этого интервал не ставится: картинке нужно время прочитаться и плавно появиться. */
+    public static final long WP_MIN_SEC = 5;
+    /** Интервал смены обоев, секунды; по умолчанию сутки. */
+    public long wpSec() { return Math.max(WP_MIN_SEC, sp.contains("wpSec") ? sp.getLong("wpSec", 86400) : WP_SEC[wpPreset()]); }
+    public void setWpSec(long v) { sp.edit().putLong("wpSec", Math.max(WP_MIN_SEC, v)).apply(); }
+    public long wpIntervalMs() { return wpSec() * 1000L; }
     /** Папка с обоями для автосмены: идентификатор папки в MediaStore и её название; пусто — автосмена выключена. */
     public String wpBucket() { return sp.getString("wpBucket", ""); }
     public String wpName() { return sp.getString("wpName", ""); }
@@ -274,8 +326,6 @@ public class Prefs {
     /** Автосмена работает: выбрана папка или онлайн-тема и тип фона «Изображение». */
     public boolean wpActive() { return (!wpBucket().isEmpty() || wpOnline() >= 0) && bgMode() == 1; }
 
-    /** Файловый менеджер для кнопки флешки (пакет); пусто — спросить при нажатии. */
-
     public boolean showVpnBtn() { return sp.getBoolean("showVpn", true); }
     public void setShowVpnBtn(boolean v) { sp.edit().putBoolean("showVpn", v).apply(); }
     public boolean showNetBtn() { return sp.getBoolean("showNet", true); }
@@ -290,6 +340,19 @@ public class Prefs {
     public int theme() { return Math.max(0, Math.min(THEME_COLORS.length - 1, sp.getInt("theme", 3))); }
     public void setTheme(int v) { sp.edit().putInt("theme", v).apply(); }
     public int themeColor() { return THEME_COLORS[theme()]; }
+
+    /** Сплошной фон: чёрный, графит и цвета градиентов, затемнённые до их яркости (градиент в среднем вдвое темнее своего цвета). */
+    public static final String[] SOLID_NAMES = {"Чёрный", "Пурпур", "Океан", "Изумруд", "Графит", "Закат", "Индиго", "Бордо", "Бирюза"};
+    public static final int[] SOLID_COLORS = {0xFF000000, 0xFF461538, 0xFF15324F, 0xFF154630, 0xFF6B6B6B, 0xFF582715, 0xFF24205A, 0xFF46131A, 0xFF0E454C};
+    // «solidClr» — номер в списке сборки, где вторым был серый (его заменяет графит)
+    public int solid() {
+        int old = sp.getInt("solidClr", 0);
+        int v = sp.getInt("solid2", old == 0 ? 0 : old == 1 ? 4 : old - 1);
+        return Math.max(0, Math.min(SOLID_COLORS.length - 1, v));
+    }
+    public void setSolid(int v) { sp.edit().putInt("solid2", v).apply(); }
+    /** Цвет, из которого строится фон: сплошной или цвет градиента. */
+    public int bgColor() { return bgMode() == BG_SOLID ? SOLID_COLORS[solid()] : themeColor(); }
 
     // ---- приложения ----
     public Set<String> hidden() {
@@ -329,8 +392,8 @@ public class Prefs {
     /** Затемнение картинки/видео на фоне, 0..80 %, по умолчанию 30 %. */
     public int bgDim() { return Math.max(0, Math.min(80, sp.getInt("bgDim", 30))); }
     public void setBgDim(int v) { sp.edit().putInt("bgDim", v).apply(); }
-    /** Цвет фона самих настроек: при фиксированном градиенте — выбранный, иначе графит. */
-    public int settingsAccent() { return bgMode() == 0 ? themeColor() : THEME_COLORS[3]; }
+    /** Цвет фона самих настроек: при градиенте и сплошном цвете — выбранный, иначе графит. */
+    public int settingsAccent() { return bgMode() == 0 || bgMode() == BG_SOLID ? bgColor() : THEME_COLORS[3]; }
 
     /** Насыщенность картинки/видео на фоне, 0..100 %, по умолчанию 100 % (без изменений). */
     public int bgSat() { return Math.max(0, Math.min(100, sp.getInt("bgSat", 100))); }

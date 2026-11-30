@@ -56,8 +56,7 @@ final class WeatherProviders {
 
     /** Точка прогноза в формате Gismeteo. */
     static JSONObject pt(long unix, int offMin, String icon, String desc, Double t, Double tMax, Double tMin, Double feel,
-                         Double wind, Double deg, Double gust, Double hum, Double pressMm, Double prec, Double cloud,
-                         long sunrise, long sunset) throws Exception {
+                         Double wind, Double deg, Double gust, Double hum, Double pressMm, Double prec, Double cloud) throws Exception {
         JSONObject o = new JSONObject();
         put(o, unix, "date", "unix");
         put(o, offMin, "date", "timeZoneOffset");
@@ -75,15 +74,7 @@ final class WeatherProviders {
         put(o, pressMm, "pressure", "mm_hg_atm");
         put(o, prec, "precipitation", "amount");
         put(o, cloud, "cloudiness", "percent");
-        if (sunrise > 0) put(o, "0000-00-00T" + hm(sunrise, offMin), "astronomy", "sun", "sunrise");
-        if (sunset > 0) put(o, "0000-00-00T" + hm(sunset, offMin), "astronomy", "sun", "sunset");
         return o;
-    }
-
-    private static String hm(long unix, int offMin) {
-        SimpleDateFormat f = new SimpleDateFormat("HH:mm", Locale.US);
-        f.setTimeZone(TimeZone.getTimeZone("UTC"));
-        return f.format(new Date(unix * 1000L + offMin * 60000L));
     }
 
     private static String wrapOne(JSONObject pt) throws Exception { return new JSONObject().put("data", pt).toString(); }
@@ -142,7 +133,7 @@ final class WeatherProviders {
                     det.has("wind_speed_of_gust") ? det.optDouble("wind_speed_of_gust") : null,
                     det.has("relative_humidity") ? det.optDouble("relative_humidity") : null,
                     det.has("air_pressure_at_sea_level") ? det.optDouble("air_pressure_at_sea_level") * HPA_TO_MM : null,
-                    prec, det.has("cloud_area_fraction") ? det.optDouble("cloud_area_fraction") : null, 0, 0);
+                    prec, det.has("cloud_area_fraction") ? det.optDouble("cloud_area_fraction") : null);
             if (cur == null) { cur = p; firstUnix = unix; }
             if (h3.size() < 16 && (unix - firstUnix) % 10800 == 0) h3.add(p);
             // сводка по дням
@@ -181,7 +172,7 @@ final class WeatherProviders {
             h24.add(pt((long) a[2], (int) a[3], dayIcon.get(i), dayDesc.get(i), null, a[0], a[1],
                     apparent((a[0] + a[1]) / 2, avg(a[5], (int) a[6], 1), avg(a[9], (int) a[10], 1)),
                     avg(a[9], (int) a[10], 1), meanDir(a[15], a[16]), null, avg(a[5], (int) a[6], 1), avg(a[7], (int) a[8], HPA_TO_MM),
-                    a[14] > 0 ? a[14] : null, avg(a[12], (int) a[13], 1), 0, 0));
+                    a[14] > 0 ? a[14] : null, avg(a[12], (int) a[13], 1)));
         }
         return new String[]{wrapOne(cur), wrapList(h3), wrapList(h24)};
     }
@@ -275,7 +266,7 @@ final class WeatherProviders {
             String icon = sevenIcon(w, day), desc = sevenDesc(w);
             int pa = Math.max(0, Math.min(9, e.optInt("prec_amount", 0)));
             Double prec = pa > 0 ? SEVEN_PREC[pa] * 3 : null;       // интенсивность в мм/ч (середина диапазона) за 3 часа
-            JSONObject p = pt(unix, off, icon, desc, t, null, null, apparent(t, rh, ws), ws, deg, null, rh, null, prec, cloud, 0, 0);
+            JSONObject p = pt(unix, off, icon, desc, t, null, null, apparent(t, rh, ws), ws, deg, null, rh, null, prec, cloud);
             if (unix + 10800 > now && cur == null) cur = p;
             if (unix + 5400 >= now && h3.size() < 16) h3.add(p);
             String key = kf.format(new Date(ms));
@@ -307,7 +298,7 @@ final class WeatherProviders {
             double[] a = dayAgg.get(i);
             h24.add(pt((long) a[8], (int) a[9], dayIcon.get(i), dayDesc.get(i), null, a[0], a[1],
                     apparent((a[0] + a[1]) / 2, avg(a[4], (int) a[5], 1), avg(a[2], (int) a[3], 1)),
-                    avg(a[2], (int) a[3], 1), meanDir(a[12], a[13]), null, avg(a[4], (int) a[5], 1), null, a[11] > 0 ? a[11] : null, avg(a[6], (int) a[7], 1), 0, 0));
+                    avg(a[2], (int) a[3], 1), meanDir(a[12], a[13]), null, avg(a[4], (int) a[5], 1), null, a[11] > 0 ? a[11] : null, avg(a[6], (int) a[7], 1)));
         }
         return new String[]{wrapOne(cur), wrapList(h3), wrapList(h24)};
     }
@@ -447,7 +438,7 @@ final class WeatherProviders {
             Double p1 = dn(r, "precipitation");
             String[] look = bsLook(ic, cloud, p1 != null ? p1 : (anyP ? p3 / 3 : null), day);
             JSONObject pnt = pt(unix, off, look[0], look[1], t, null, null, apparent(t, hum, w), w, deg, null, hum,
-                    press == null ? null : press * HPA_TO_MM, i == start ? p1 : (anyP && p3 > 0 ? p3 : null), cloud, 0, 0);
+                    press == null ? null : press * HPA_TO_MM, i == start ? p1 : (anyP && p3 > 0 ? p3 : null), cloud);
             if (cur == null) cur = pnt;
             if (h3.size() < 16 && (i - start) % 3 == 0) h3.add(pnt);
             String key = kf.format(new Date(ms));
@@ -489,7 +480,7 @@ final class WeatherProviders {
             h24.add(pt((long) a[2], (int) a[3], dayIcon.get(i), dayDesc.get(i), null, a[0], a[1],
                     apparent((a[0] + a[1]) / 2, avg(a[5], (int) a[6], 1), avg(a[9], (int) a[10], 1)),
                     avg(a[9], (int) a[10], 1), meanDir(a[15], a[16]), null, avg(a[5], (int) a[6], 1), avg(a[7], (int) a[8], HPA_TO_MM),
-                    a[14] > 0 ? a[14] : null, avg(a[12], (int) a[13], 1), 0, 0));
+                    a[14] > 0 ? a[14] : null, avg(a[12], (int) a[13], 1)));
         }
         return new String[]{wrapOne(cur), wrapList(h3), wrapList(h24)};
     }

@@ -4,10 +4,8 @@ import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
 import android.provider.Settings;
-import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -22,7 +20,7 @@ public class SettingsActivity extends Activity {
     private LinearLayout col;
     private final List<Runnable> refreshers = new ArrayList<>();
     private GlassView modeRow;
-    private ScrollView scroll;
+    private SnapList scroll;       // видны только целые строки
     private boolean weatherFocus;
 
     @Override protected void onCreate(Bundle b) {
@@ -30,7 +28,7 @@ public class SettingsActivity extends Activity {
         prefs = new Prefs(this);
         L.init(this);
         s = UI.scale(this);
-        int W = getResources().getDisplayMetrics().widthPixels, H = getResources().getDisplayMetrics().heightPixels;
+        int W = getResources().getDisplayMetrics().widthPixels;
         weatherFocus = getIntent().getBooleanExtra("weather", false);
 
         FrameLayout root = new FrameLayout(this);
@@ -42,18 +40,17 @@ public class SettingsActivity extends Activity {
         tl.topMargin = Math.round(50 * s);
         root.addView(title, tl);
 
-        ScrollView sv = new ScrollView(this);
-        scroll = sv;
-        sv.setVerticalScrollBarEnabled(false);
-        sv.setClipChildren(false);
         col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setClipChildren(false);
-        sv.addView(col, new ViewGroup.LayoutParams(-1, -2));
-        FrameLayout.LayoutParams svl = new FrameLayout.LayoutParams(Math.round(W - 192 * s), H - Math.round(170 * s));
+        scroll = new SnapList(this, col);
+        root.setClipChildren(false);
+        // высота — по самому окну: если оно ниже экрана (системные полосы), нижняя строка всё равно видна целиком
+        FrameLayout.LayoutParams svl = new FrameLayout.LayoutParams(Math.round(W - 192 * s), -1);
         svl.leftMargin = Math.round(96 * s);
         svl.topMargin = Math.round(150 * s);
-        root.addView(sv, svl);
+        svl.bottomMargin = Math.round(20 * s);
+        root.addView(scroll, svl);
         setContentView(root);
         LiquidGlass.watch(getWindow());
         rootView = root;
@@ -107,8 +104,8 @@ public class SettingsActivity extends Activity {
 
     private void openPage(int p) {
         page = p;
+        scroll.reset();
         build();
-        scroll.scrollTo(0, 0);
         if (col.getChildCount() > 0) col.getChildAt(0).requestFocus();
     }
 
@@ -120,15 +117,15 @@ public class SettingsActivity extends Activity {
         if (page == 0) { super.onBackPressed(); return; }
         int p = page;
         page = 0;
+        scroll.reset();
         build();
-        scroll.scrollTo(0, 0);
         if (p <= menuRows.size()) menuRows.get(p - 1).requestFocus();      // фокус возвращается на только что закрытый раздел
     }
 
     /** Тонкая разделительная линия между группами строк. */
     private void divider() {
         android.view.View v = new android.view.View(this);
-        v.setBackgroundColor(0x2EFFFFFF);
+        v.setBackgroundColor(0x55A0A0A8);        // видна и на тёмном фоне, и на светлых обоях
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Math.max(1, Math.round(2 * s)));
         lp.topMargin = Math.round(8 * s);
         lp.bottomMargin = Math.round(18 * s);
@@ -146,16 +143,24 @@ public class SettingsActivity extends Activity {
         row(L.t("Положение названия и подписей"), () -> L.t(Prefs.LABEL_NAMES[prefs.labelPos()]), () -> askOpt(L.t("Положение названия и подписей"), Prefs.LABEL_NAMES, prefs.labelPos(), prefs::setLabelPos));
         toggle(L.t("Скрыть подложку приложений"), prefs::noPanel, prefs::setNoPanel);
         toggle(L.t("Циклический переход по ряду"), prefs::cycle, prefs::setCycle);
+        divider();
         toggle(L.t("Показывать дату и день недели"), prefs::showDate, prefs::setShowDate);
         toggle(L.t("Отображать название выбранного приложения"), prefs::showTitle, prefs::setShowTitle);
         row(L.t("Размер названия приложения"), () -> L.t(Prefs.TITLE_NAMES[prefs.titleSize()]), () -> askOpt(L.t("Размер названия приложения"), Prefs.TITLE_NAMES, prefs.titleSize(), prefs::setTitleSize));
         toggle(L.t("Отображать подписи категорий"), prefs::showHdrs, prefs::setShowHdrs);
-        toggle(L.t("Кнопка поиска вверху"), prefs::showSearchBtn, prefs::setShowSearchBtn);
+        divider();
+        toggle(L.t("Кнопка поиска"), prefs::showSearchBtn, prefs::setShowSearchBtn);
         toggle(L.t("Кнопка выбора источника сигнала"), prefs::showSourceBtn, prefs::setShowSourceBtn);
-        toggle(L.t("Значок VPN вверху"), prefs::showVpnBtn, prefs::setShowVpnBtn);
-        toggle(L.t("Значок сети вверху"), prefs::showNetBtn, prefs::setShowNetBtn);
-        toggle(L.t("Шестерня системных настроек вверху"), prefs::showGearBtn, prefs::setShowGearBtn);
-        toggle(L.t("Кнопки настроек вверху вместо нижней панели"), prefs::panelTop, prefs::setPanelTop);
+        toggle(L.t("Значок VPN"), prefs::showVpnBtn, prefs::setShowVpnBtn);
+        toggle(L.t("Значок сети"), prefs::showNetBtn, prefs::setShowNetBtn);
+        toggle(L.t("Шестерня системных настроек"), prefs::showGearBtn, prefs::setShowGearBtn);
+        divider();
+        topRow = row(L.t("Кнопки настроек в капсуле вместо нижней панели"), () -> prefs.panelTop() ? L.t("Вкл") : L.t("Выкл"), () -> {
+            prefs.setPanelTop(!prefs.panelTop());
+            build();            // строка про кнопку «Все приложения» есть только с кнопками в капсуле
+            topRow.requestFocus();
+        });
+        if (prefs.panelTop()) toggle(L.t("Кнопка «Все приложения»"), prefs::showAppsBtn, prefs::setShowAppsBtn);
     }
 
     private void buildApps() {
@@ -164,12 +169,13 @@ public class SettingsActivity extends Activity {
         divider();
         row(L.t("Скрыть сразу несколько приложений с главного экрана"), () -> String.valueOf(prefs.hidden().size()), () -> startActivity(new Intent(this, ManageActivity.class).putExtra("hide", true)));
         row(L.t("Добавить сразу несколько приложений в избранное (в меню «Все приложения»)"), () -> String.valueOf(prefs.favs().size()), () -> startActivity(new Intent(this, ManageActivity.class).putExtra("fav", true)));
+        toggle(L.t("Открывать приложения сразу вместо отображения контекстного меню (в меню «Все приложения»)"), prefs::oneTap, prefs::setOneTap);
         divider();
         row(L.t("Показать все скрытые приложения"), () -> prefs.hidden().size() + L.t(" скрыто"), this::askShowAll);
         row(L.t("Сбросить порядок плиток (по алфавиту)"), () -> "", this::askResetOrder);
     }
 
-    private GlassView tileRow, shapeRow;
+    private GlassView tileRow, shapeRow, topRow;
 
     private void askShape() {
         GlassDialog.menu(this, L.t("Форма плиток"), Prefs.tr(Prefs.SHAPE_NAMES), prefs.tileShape(), i -> {
@@ -208,21 +214,38 @@ public class SettingsActivity extends Activity {
 
     private void buildBg() {
         int mode = prefs.bgMode();
-        // эти два переключателя взаимоисключающие (см. Prefs); значения обеих строк обновляются после нажатия
-        toggle(L.t("Свечение выбранной плитки (несовместимо с анимациями)"), prefs::glow, v -> { prefs.setGlow(v); redrawFocus(); });
-        toggle(L.t("Анимации в стиле tvOS (несовместимо со свечением)"), prefs::liquid, v -> { prefs.setLiquid(v); redrawFocus(); });
+        animRow = row(L.t("Анимации"), () -> L.t(Prefs.ANIM_NAMES[prefs.anim()]), this::askAnim);
+        if (prefs.anim() == Prefs.ANIM_TVOS)
+            row(L.t("Анимация отскока"), () -> L.t(Prefs.BOUNCE_NAMES[prefs.bounce()]), () ->
+                    askOpt(L.t("Анимация отскока"), Prefs.BOUNCE_NAMES, prefs.bounce(), prefs::setBounce));
+        // свечение и анимации tvOS взаимоисключающие (см. Prefs): включение свечения выключает их, и строки под «Анимациями» меняются
+        glowRow = row(L.t("Свечение выбранной плитки (несовместимо с анимациями tvOS)"), () -> prefs.glow() ? L.t("Вкл") : L.t("Выкл"), () -> {
+            int was = prefs.anim();
+            prefs.setGlow(!prefs.glow());
+            if (prefs.anim() == was) { redrawFocus(); return; }
+            build();
+            glowRow.requestFocus();
+        });
         row(L.t("Эффект стекла на главном экране"), () -> L.t(Prefs.GLASS_NAMES[prefs.glass()]), () -> askOpt(L.t("Эффект стекла на главном экране"), Prefs.GLASS_NAMES, prefs.glass(), prefs::setGlass));
         toggle(L.t("Контрастные надписи"), prefs::readableText, v -> { prefs.setReadableText(v); bgView.syncLook(); });
+        row(L.t("Инверсия цветов на светлых обоях"), () -> L.t(Prefs.LIGHT_NAMES[prefs.lightMode()]), () ->
+                GlassDialog.menu(this, L.t("Инверсия цветов на светлых обоях"), Prefs.tr(Prefs.LIGHT_NAMES), prefs.lightMode(), i -> {
+                    prefs.setLightMode(i);
+                    bgView.syncLook();
+                    refresh();
+                }).show());
         divider();
         modeRow = row(L.t("Тип заднего фона"), () -> L.t(Prefs.BG_MODES[prefs.bgMode()]), this::askMode);
         if (mode == 0) {
             row(L.t("Цвет градиента"), () -> L.t(Prefs.THEME_NAMES[prefs.theme()]), this::askColor);
+        } else if (mode == Prefs.BG_SOLID) {
+            row(L.t("Цвет фона"), () -> L.t(Prefs.SOLID_NAMES[prefs.solid()]), this::askSolid);
         } else if (mode == 1) {
             row(L.t("Выбрать изображение"), () -> Bg.has(this) ? L.t("задано") : L.t("не задано"), this::askImageSource);
             wpRow = row(L.t("Автосмена обоев"), this::wpLabel, this::askWpSource);
             wpShown = wpState();
             if (prefs.wpActive()) {
-                row(L.t("Интервал смены обоев"), () -> L.t(Prefs.WP_NAMES[prefs.wpInterval()]), this::askWpInterval);
+                row(L.t("Интервал смены обоев"), () -> IntervalPicker.format(prefs.wpSec()), this::askWpInterval);
                 row(L.t("Следующее изображение"), () -> "", this::nextWallpaper);
                 if (prefs.wpOnline() >= 0) {
                     row(L.t("Оставить текущие обои"), () -> "", this::keepWallpaper);
@@ -230,12 +253,14 @@ public class SettingsActivity extends Activity {
                             askOpt(L.t("Хранить обоев от автосмены"), Prefs.WH_LIMIT_NAMES, prefs.whLimit(), prefs::setWhLimit));
                 }
             }
+            divider();
             slider(L.t("Затемнение"), 0, 80, 10, prefs::bgDim, prefs::setBgDim, " %");
             slider(L.t("Насыщенность"), 0, 100, 10, prefs::bgSat, prefs::setBgSat, " %");
             slider(L.t("Размытие"), 0, 100, 10, prefs::bgBlur, prefs::setBgBlur, " %");
         } else {
             row(L.t("Выбрать видеофайл (mp4)"), () -> Bg.hasVideo(this) ? L.t("задан") : L.t("не задан"), () ->
                     startActivity(new Intent(this, BgPickerActivity.class).putExtra("video", true)));
+            divider();
             slider(L.t("Затемнение"), 0, 80, 10, prefs::bgDim, prefs::setBgDim, " %");
             slider(L.t("Насыщенность"), 0, 100, 10, prefs::bgSat, prefs::setBgSat, " %");
         }
@@ -258,6 +283,7 @@ public class SettingsActivity extends Activity {
     private void buildBackup() {
         row(L.t("Создать резервную копию"), () -> L.t("в «Загрузки»"), this::doBackup);
         row(L.t("Восстановить из копии"), () -> "", this::askRestore);
+        row(L.t("Сбросить настройки лаунчера до заводских"), () -> "", this::askFactoryReset);
     }
 
     private void buildSys() {
@@ -394,6 +420,23 @@ public class SettingsActivity extends Activity {
 
     private void askRestore() { startActivity(new Intent(this, BackupPickerActivity.class)); }
 
+    /** Сброс стирает и PIN-код с защитой приложений, поэтому, если он задан, после подтверждения спрашивается и он. */
+    private void askFactoryReset() {
+        GlassDialog.menu(this, L.t("Сбросить настройки лаунчера до заводских?"), new String[]{L.t("ОК"), L.t("Отмена")}, 1, i -> {
+            if (i != 0) return;
+            if (prefs.hasPin()) Parental.askPin(this, prefs, L.t("Сброс настроек"), L.t("Введите текущий PIN-код"), this::factoryReset).show();
+            else factoryReset();
+        }).show();
+    }
+
+    private void factoryReset() {
+        Backup.factoryReset(this);
+        toast(L.t("Настройки сброшены"));
+        // задача пересоздаётся целиком: главный экран собирается заново, уже с начальными настройками
+        startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NEW_TASK));
+        finish();
+    }
+
     private void toast(String m) { Toast.makeText(this, m, Toast.LENGTH_SHORT).show(); }
 
     private FrameLayout rootView;
@@ -487,8 +530,12 @@ public class SettingsActivity extends Activity {
             runOnUiThread(() -> {
                 String[] names = new String[apps.size() + 1];
                 names[0] = L.t("Не использовать");
-                for (int i = 0; i < apps.size(); i++) names[i + 1] = apps.get(i).label;
-                GlassDialog.menu(this, L.t("Запускать выбранное приложение при включении устройства"), names, i -> {
+                int cur = 0;
+                for (int i = 0; i < apps.size(); i++) {
+                    names[i + 1] = apps.get(i).label;
+                    if (apps.get(i).pkg.equals(prefs.autoApp())) cur = i + 1;
+                }
+                GlassDialog.menu(this, L.t("Запускать выбранное приложение при включении устройства"), names, cur, i -> {
                     prefs.setAutoApp(i == 0 ? "" : apps.get(i - 1).pkg);
                     refresh();
                 }).show();
@@ -531,8 +578,12 @@ public class SettingsActivity extends Activity {
                 if (cl.isEmpty()) { toast(L.t("VPN-клиенты не найдены — установите приложение")); return; }
                 String[] names = new String[cl.size() + 1];
                 names[0] = L.t("Не использовать");
-                for (int i = 0; i < cl.size(); i++) names[i + 1] = cl.get(i).label;
-                GlassDialog.menu(this, L.t("Клиент для VPN"), names, i -> {
+                int cur = 0;
+                for (int i = 0; i < cl.size(); i++) {
+                    names[i + 1] = cl.get(i).label;
+                    if (cl.get(i).pkg.equals(prefs.vpnPkg())) cur = i + 1;
+                }
+                GlassDialog.menu(this, L.t("Клиент для VPN"), names, cur, i -> {
                     prefs.setVpnPkg(i == 0 ? "" : cl.get(i - 1).pkg);
                     refresh();
                 }).show();
@@ -545,10 +596,19 @@ public class SettingsActivity extends Activity {
     private BgView bgView;
 
     private void askMode() {
-        GlassDialog.menu(this, L.t("Тип заднего фона"), Prefs.tr(Prefs.BG_MODES), i -> {
+        final int[] order = {Prefs.BG_SOLID, 0, 1, 2};
+        String[] names = new String[order.length];
+        int cur = 0;
+        for (int k = 0; k < order.length; k++) {
+            names[k] = L.t(Prefs.BG_MODES[order[k]]);
+            if (order[k] == prefs.bgMode()) cur = k;
+        }
+        GlassDialog.menu(this, L.t("Тип заднего фона"), names, cur, k -> {
+            final int i = order[k];
             prefs.setBgMode(i);
             if (i != 2) SoftVideo.forget(this);
             bgView.setAccent(prefs.settingsAccent());
+            bgView.syncLook();
             build();
             modeRow.requestFocus();
         }).show();
@@ -573,17 +633,20 @@ public class SettingsActivity extends Activity {
     private void askWpSource() {
         String[] items = sources();
         if (!prefs.wpBucket().isEmpty() || prefs.wpOnline() >= 0) items = new String[]{items[0], items[1], L.t("Выключить автосмену")};
-        GlassDialog.menu(this, L.t("Автосмена обоев"), items, i -> {
+        int cur = prefs.wpOnline() >= 0 ? 1 : 0;           // откуда обои меняются сейчас
+        GlassDialog.menu(this, L.t("Автосмена обоев"), items, cur, i -> {
             if (i == 0) startActivity(new Intent(this, BgPickerActivity.class).putExtra("folders", true));
             else if (i == 1) {
                 askWpTheme();
             }
-            else {
-                prefs.clearWpFolder();
-                toast(L.t("Автосмена обоев выключена"));
-                rebuildWp();
-            }
+            else disableWp();
         }).show();
+    }
+
+    private void disableWp() {
+        prefs.clearWpFolder();
+        toast(L.t("Автосмена обоев выключена"));
+        rebuildWp();
     }
 
     private int pendingTheme;
@@ -654,15 +717,38 @@ public class SettingsActivity extends Activity {
     }
 
     private void askWpInterval() {
-        GlassDialog.menu(this, L.t("Интервал смены обоев"), Prefs.tr(Prefs.WP_NAMES), prefs.wpInterval(), i -> {
-            prefs.setWpInterval(i);
+        GlassDialog.interval(this, L.t("Интервал смены обоев"), prefs.wpSec(), Prefs.WP_MIN_SEC, prefs.wpOnline() >= 0, sec -> {
+            if (sec == 0) {         // нулевой интервал — автосмена выключается, прежний интервал остаётся на следующий раз
+                disableWp();
+                return;
+            }
+            prefs.setWpSec(sec);
             prefs.setWpLast(System.currentTimeMillis());        // новый интервал отсчитывается с этого момента
             refresh();
         }).show();
     }
 
+    private GlassView animRow, glowRow;
+
+    private void askAnim() {
+        GlassDialog.menu(this, L.t("Анимации"), Prefs.tr(Prefs.ANIM_NAMES), prefs.anim(), i -> {
+            prefs.setAnim(i);
+            build();            // у анимаций tvOS есть своя строка про отскок
+            animRow.requestFocus();
+        }).show();
+    }
+
+    private void askSolid() {
+        GlassDialog.menu(this, L.t("Цвет фона"), Prefs.tr(Prefs.SOLID_NAMES), Prefs.SOLID_COLORS, prefs.solid(), i -> {
+            prefs.setSolid(i);
+            bgView.setAccent(prefs.settingsAccent());
+            bgView.syncLook();
+            refresh();
+        }).show();
+    }
+
     private void askColor() {
-        GlassDialog.menu(this, L.t("Цвет градиента"), Prefs.tr(Prefs.THEME_NAMES), Prefs.THEME_COLORS, i -> {
+        GlassDialog.menu(this, L.t("Цвет градиента"), Prefs.tr(Prefs.THEME_NAMES), Prefs.THEME_COLORS, prefs.theme(), i -> {
             prefs.setTheme(i);
             bgView.setAccent(prefs.settingsAccent());
             refresh();
@@ -686,8 +772,10 @@ public class SettingsActivity extends Activity {
 
     private void askLang() {
         String[] names = {L.t("Авто (по системе)"), L.t("Русский"), "English", "Українська"};
-        GlassDialog.menu(this, L.t("Язык приложения"), names, i -> {
-            prefs.setLang(new String[]{"auto", "ru", "en", "uk"}[i]);
+        final String[] codes = {"auto", "ru", "en", "uk"};
+        int cur = Math.max(0, java.util.Arrays.asList(codes).indexOf(prefs.lang()));
+        GlassDialog.menu(this, L.t("Язык приложения"), names, cur, i -> {
+            prefs.setLang(codes[i]);
             L.init(this);
             getIntent().putExtra("page", page);         // после пересоздания открывается тот же раздел
             recreate();         // экран заново строится на выбранном языке
@@ -709,7 +797,8 @@ public class SettingsActivity extends Activity {
         String[] names = new String[ps.size() + 1];
         names[0] = L.t("Спрашивать при нажатии");
         System.arraycopy(SearchHelper.names(ps), 0, names, 1, ps.size());
-        GlassDialog.menu(this, L.t("Приложение для поиска"), names, i -> {
+        int cur = ps.indexOf(SearchHelper.chosen(prefs, ps)) + 1;      // ничего не выбрано — «Спрашивать при нажатии»
+        GlassDialog.menu(this, L.t("Приложение для поиска"), names, cur, i -> {
             prefs.setSearchApp(i == 0 ? "" : ps.get(i - 1).key());
             refresh();
         }).show();
@@ -751,7 +840,7 @@ public class SettingsActivity extends Activity {
     }
 
     // ------------------------------------------------------------ о приложении
-    static final String GITHUB = "https://github.com/J0NGLES/Simple-TV-Launcher";
+    static final String GITHUB = "https://github.com/dns-25/Simple-TV-Launcher";
     static final String FORUM = "https://4pda.to/forum/index.php?showtopic=1129772";
 
     private void showAbout() {
@@ -775,7 +864,7 @@ public class SettingsActivity extends Activity {
     }
 
     private void askUnits() {
-        GlassDialog.menu(this, L.t("Единицы измерения"), unitNames(), i -> {
+        GlassDialog.menu(this, L.t("Единицы измерения"), unitNames(), prefs.unitsPref(), i -> {
             prefs.setUnitsPref(i);
             refresh();
         }).show();
@@ -784,7 +873,7 @@ public class SettingsActivity extends Activity {
     private void askProvider() {
         String[] names = new String[Prefs.W_NAMES.length];
         for (int i = 0; i < names.length; i++) names[i] = Prefs.W_NAMES[i];
-        GlassDialog.menu(this, L.t("Источник погоды"), names, i -> {
+        GlassDialog.menu(this, L.t("Источник погоды"), names, prefs.wProvider(), i -> {
             prefs.setWProvider(i);
             build();
             if (prefs.hasLocation()) refreshWeather();
@@ -816,8 +905,14 @@ public class SettingsActivity extends Activity {
                 @Override public void ok(final List<Weather.Place> res) {
                     if (res.isEmpty()) { toast(L.t("Ничего не найдено")); return; }
                     String[] names = new String[res.size()];
-                    for (int i = 0; i < names.length; i++) names[i] = res.get(i).title();
-                    GlassDialog.menu(SettingsActivity.this, L.t("Выберите город"), names, i -> {
+                    int cur = -1;
+                    for (int i = 0; i < names.length; i++) {
+                        Weather.Place p = res.get(i);
+                        names[i] = p.title();
+                        // нынешний город, если он есть среди найденных
+                        if (cur < 0 && Math.abs(p.lat - prefs.lat()) < 0.001 && Math.abs(p.lon - prefs.lon()) < 0.001) cur = i;
+                    }
+                    GlassDialog.menu(SettingsActivity.this, L.t("Выберите город"), names, Math.max(0, cur), i -> {
                         Weather.Place p = res.get(i);
                         prefs.setLocation(p.name, p.lat, p.lon);
                         prefs.clearWeather();

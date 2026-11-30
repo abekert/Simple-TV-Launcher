@@ -49,11 +49,15 @@ public class GlassDialog extends Dialog {
                     tp.setColor(Backdrop.shade());
                 } else tp.setColor(0xE61A1A1E);
                 cv.drawRoundRect(rr, cr, cr, tp);
+                if (UI.shade) {                  // светлые обои: стекло темнее, чтобы белый текст окна читался
+                    tp.setColor(UI.SHADE_PANEL);
+                    cv.drawRoundRect(rr, cr, cr, tp);
+                }
                 tp.setColor(0x12FFFFFF);
                 cv.drawRoundRect(rr, cr, cr, tp);
                 tp.setStyle(android.graphics.Paint.Style.STROKE);
                 tp.setStrokeWidth(Math.max(2f, 2 * (cr / 40f)));
-                tp.setColor(0x44FFFFFF);
+                tp.setColor(UI.shade ? UI.SHADE_FRAME : 0x44FFFFFF);
                 rr.inset(tp.getStrokeWidth() / 2, tp.getStrokeWidth() / 2);
                 cv.drawRoundRect(rr, cr, cr, tp);
             }
@@ -131,14 +135,15 @@ public class GlassDialog extends Dialog {
             lp.bottomMargin = Math.round(10 * s);
             col.addView(r, lp);
         }
-        int room = UI.tvos ? Math.round(16 * s) : 0;
+        int room = UI.anim != Prefs.ANIM_NONE ? Math.round(16 * s) : 0;
         col.setPadding(room, room / 2, room, 0); col.setClipToPadding(false);
-        ScrollView sv = new ScrollView(c);
-        sv.setVerticalScrollBarEnabled(false);
-        sv.setClipChildren(false);
-        sv.addView(col);
-        int maxH = Math.round(780 * s);
-        int need = items.length * Math.round(90 * s) + room / 2;
+        // как в настройках: видны только целые строки, а пока в списке есть что дальше, за выбранной видно несколько следующих
+        SnapList sv = new SnapList(c, col);
+        int pitch = Math.round(80 * s) + Math.round(10 * s);
+        int need = items.length * pitch + room / 2;
+        // выбор цвета — окно во всю высоту списка (9 цветов помещаются на экране), остальные списки — до 8 строк.
+        // К восьми строкам добавлен отступ над первой (у SnapList он есть и без отступа колонки) и 2 пикселя на округление
+        int maxH = swatches != null ? need : 8 * pitch - Math.round(10 * s) + Math.round(8 * s) + 2;
         LinearLayout holder = new LinearLayout(c);
         holder.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.min(maxH, need)));
         ref[0] = base(c, title, holder, s, Math.max(760, Math.min(1500, title.length() * 21)));     // длинный заголовок — шире окно
@@ -174,11 +179,13 @@ public class GlassDialog extends Dialog {
             lp.topMargin = Math.round(i == 0 ? 22 * s : 10 * s);
             col.addView(r, lp);
         }
-        if (UI.tvos) { col.setPadding(Math.round(16 * s), 0, Math.round(16 * s), 0); col.setClipToPadding(false); }
+        if (UI.anim != Prefs.ANIM_NONE) { col.setPadding(Math.round(16 * s), 0, Math.round(16 * s), 0); col.setClipToPadding(false); }
         ScrollView sv = new ScrollView(c);
         sv.setVerticalScrollBarEnabled(false);
         sv.setClipChildren(false);
         sv.addView(col);
+        // после прокрутки кнопки перерисовываются: их фон зависит от места на экране (см. SnapList)
+        sv.setOnScrollChangeListener((v, x, y, ox, oy) -> { for (int k = 0; k < col.getChildCount(); k++) col.getChildAt(k).invalidate(); });
         ref[0] = base(c, title, sv, s, 900);
         ref[0].list = col;
         ref[0].listHasText = true;
@@ -197,13 +204,17 @@ public class GlassDialog extends Dialog {
         col.setOrientation(LinearLayout.VERTICAL);
         final EditText et = new EditText(c);
         et.setSingleLine(true);
+        UI.crisp(et.getPaint());
         et.setHint(hint);
         et.setText(initial == null ? "" : initial);
         et.setSelection(et.getText().length());
         et.setTextSize(TypedValue.COMPLEX_UNIT_PX, 34 * s);
         et.setTextColor(0xFFFFFFFF);
         et.setHintTextColor(0x66FFFFFF);
-        if (UI.contrast) { float d = Math.max(1, Math.round(2 * s)); et.setShadowLayer(0.01f, d, d, 0xFF000000); }
+        if (UI.contrast) {
+            boolean fh = UI.fineScreen(c);
+            et.setShadowLayer((fh ? UI.HAZE_FINE_RADIUS : UI.HAZE_RADIUS) * s, 0, 0, fh ? UI.HAZE_FINE : UI.HAZE);
+        }
         et.setInputType(InputType.TYPE_CLASS_TEXT);
         et.setImeOptions(EditorInfo.IME_ACTION_DONE);
         GradientDrawable eb = new GradientDrawable();
@@ -231,6 +242,97 @@ public class GlassDialog extends Dialog {
         });
         ref[0] = base(c, title, col, s, 900);
         ref[0].getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN);
+        return ref[0];
+    }
+
+    public interface OnSeconds { void set(long sec); }
+
+    /** Выбор интервала барабаном (см. IntervalPicker): OK на столбце переводит выделение на «Готово», «Назад» отменяет. Ноль выключает автосмену. */
+    public static GlassDialog interval(Context c, String title, long seconds, final long minSec, final boolean online, final OnSeconds cb) {
+        final float s = UI.scale(c);
+        final GlassDialog[] ref = new GlassDialog[1];
+        LinearLayout col = new LinearLayout(c);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setClipChildren(false);
+
+        final IntervalPicker.Wheel[] wheels = new IntervalPicker.Wheel[IntervalPicker.UNIT_SEC.length];
+        final int[] start = IntervalPicker.split(seconds);
+        LinearLayout line = new LinearLayout(c);
+        line.setClipChildren(false);
+        final TextView total = UI.text(c, "", 30 * s, 0xF2FFFFFF, GlassView.MED);
+        total.setGravity(Gravity.CENTER);
+        final Runnable showTotal = () -> {
+            int[] v = new int[wheels.length];
+            for (int i = 0; i < v.length; i++) v[i] = wheels[i].val;
+            long sec = IntervalPicker.join(v);
+            total.setText(L.t("Интервал: ") + (sec == 0 ? L.t("выкл") : IntervalPicker.format(sec)));
+            total.setTextColor(sec > 0 && (sec < minSec || (online && sec < 300)) ? 0xFFFFC53D : 0xF2FFFFFF);
+        };
+        final Runnable save = () -> {
+            int[] v = new int[wheels.length];
+            for (int i = 0; i < v.length; i++) v[i] = wheels[i].val;
+            long sec = IntervalPicker.join(v);
+            if (sec > 0 && sec < minSec) {
+                android.widget.Toast.makeText(c, L.t("Минимальный интервал — 5 секунд"), android.widget.Toast.LENGTH_SHORT).show();
+                return;
+            }
+            ref[0].dismiss();
+            cb.set(sec);
+        };
+        for (int i = 0; i < wheels.length; i++) {
+            wheels[i] = new IntervalPicker.Wheel(c, L.t(IntervalPicker.HEADS[i]), IntervalPicker.MAX[i], start[i]);
+            wheels[i].setId(View.generateViewId());
+            wheels[i].changed = showTotal;
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Math.round(310 * s), 1f);
+            lp.setMargins(Math.round(7 * s), Math.round(8 * s), Math.round(7 * s), Math.round(8 * s));
+            line.addView(wheels[i], lp);
+        }
+        col.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        showTotal.run();
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.round(52 * s));
+        tl.topMargin = Math.round(8 * s);
+        col.addView(total, tl);
+        String[] notes = {L.t("▲▼ — значение, ◄► — столбец, OK — «Готово», «Назад» — отмена"),
+                L.t("Для онлайн-обоев с Wallhaven не рекомендуется интервал меньше 5 минут,\nчтобы не превысить лимит обращений по API.")};
+        for (int i = 0; i < notes.length; i++) {
+            TextView n = UI.text(c, notes[i], 25 * s, i == 0 ? 0x99FFFFFF : 0xDDFFD27A, GlassView.REG);
+            n.setSingleLine(false);
+            n.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = Math.round(8 * s);
+            col.addView(n, lp);
+        }
+
+        // кнопки для касания; с пульта до них доходят вправо от последнего столбца
+        LinearLayout buttons = new LinearLayout(c);
+        buttons.setClipChildren(false);
+        final GlassView ok = row(c, L.t("Готово"), s), cancel = row(c, L.t("Отмена"), s);
+        ok.setId(View.generateViewId());
+        cancel.setId(View.generateViewId());
+        ok.setOnClickListener(v -> save.run());
+        for (IntervalPicker.Wheel w : wheels) w.setOnClickListener(v -> ok.requestFocus());
+        cancel.setOnClickListener(v -> ref[0].dismiss());
+        for (GlassView b : new GlassView[]{ok, cancel}) {
+            b.focusScale = 1.03f;
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Math.round(80 * s), 1f);
+            lp.setMargins(Math.round(7 * s), 0, Math.round(7 * s), 0);
+            buttons.addView(b, lp);
+        }
+        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bl.topMargin = Math.round(20 * s);
+        col.addView(buttons, bl);
+        wheels[wheels.length - 1].setNextFocusRightId(ok.getId());
+        ok.setNextFocusLeftId(wheels[wheels.length - 1].getId());
+        ok.setNextFocusUpId(wheels[0].getId());
+        cancel.setNextFocusUpId(wheels[wheels.length - 1].getId());
+
+        ref[0] = base(c, title, col, s, 1180);
+        ref[0].setOnShowListener(d -> {
+            // выделение — на самом крупном заполненном столбце
+            int first = 0;
+            while (first < wheels.length - 1 && wheels[first].val == 0) first++;
+            wheels[first].requestFocus();
+        });
         return ref[0];
     }
 
@@ -276,10 +378,18 @@ public class GlassDialog extends Dialog {
         final View dots = new View(c) {
             @Override protected void onDraw(android.graphics.Canvas cv) {
                 float r = 13 * s, step = 58 * s, x0 = getWidth() / 2f - 1.5f * step, y = getHeight() / 2f;
-                dp.setStrokeWidth(Math.max(2f, 2.5f * s));
-                dp.setColor(bad[0] ? 0xFFFF7A6B : 0xFFFFFFFF);
+                float sw = Math.max(2f, 2.5f * s), e = Math.max(1f, s);
                 for (int i = 0; i < 4; i++) {
-                    dp.setStyle(i < code.length() ? android.graphics.Paint.Style.FILL : android.graphics.Paint.Style.STROKE);
+                    boolean full = i < code.length();
+                    // обводка точки: снаружи, а у пустого кружка — ещё и изнутри
+                    dp.setStyle(android.graphics.Paint.Style.STROKE);
+                    dp.setStrokeWidth(e);
+                    dp.setColor(UI.ICON_EDGE);
+                    cv.drawCircle(x0 + i * step, y, r + (full ? 0 : sw / 2) + e / 2, dp);
+                    if (!full) cv.drawCircle(x0 + i * step, y, r - sw / 2 - e / 2, dp);
+                    dp.setStyle(full ? android.graphics.Paint.Style.FILL : android.graphics.Paint.Style.STROKE);
+                    dp.setStrokeWidth(sw);
+                    dp.setColor(bad[0] ? 0xFFFF7A6B : 0xFFFFFFFF);
                     cv.drawCircle(x0 + i * step, y, r, dp);
                 }
             }
