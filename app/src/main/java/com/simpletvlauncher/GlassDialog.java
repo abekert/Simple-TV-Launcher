@@ -111,6 +111,11 @@ public class GlassDialog extends Dialog {
         return build(c, title, items, null, icons, 0, cb);
     }
 
+    /** То же, но с фокусом на выбранном сейчас пункте. */
+    public static GlassDialog menuIcons(Context c, String title, String[] items, int[] icons, int defIdx, final OnPick cb) {
+        return build(c, title, items, null, icons, defIdx, cb);
+    }
+
     public static GlassDialog menu(Context c, String title, String[] items, int[] swatches, final int defIdx, final OnPick cb) {
         return build(c, title, items, swatches, null, defIdx, cb);
     }

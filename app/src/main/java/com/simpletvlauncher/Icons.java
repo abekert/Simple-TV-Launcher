@@ -27,11 +27,21 @@ public final class Icons {
         return hi < lo ? 0f : ((lo + hi + 1) / 2f - w / 2f) / w;
     }
 
+    /**
+     * Картинки значков живут в памяти дольше, чем держится плотность экрана: она меняется на ходу (другое разрешение вывода,
+     * «размер элементов» в настройках), а процесс лаунчера остаётся. Картинка с прежней плотностью, нарисованная в новую,
+     * растягивается от своего левого верхнего угла — так обводка разъезжалась со значком. Без плотности ничего не растягивается.
+     */
+    private static android.graphics.Bitmap exact(android.graphics.Bitmap b) {
+        b.setDensity(android.graphics.Bitmap.DENSITY_NONE);
+        return b;
+    }
+
     /** Значки хранятся как векторные ресурсы (в несколько раз легче PNG); один раз рисуем их в картинку с запасом под 4K и смягчение углов (крупнее не нужно: лишние мегабайты ОЗУ), дальше всё как раньше. */
     private static android.graphics.Bitmap vector(android.content.Context c, int res, int w, int h) {
         try {
             android.graphics.drawable.Drawable d = c.getResources().getDrawable(res, null);
-            android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+            android.graphics.Bitmap b = exact(android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888));
             d.setBounds(0, 0, w, h);
             d.draw(new Canvas(b));
             return b;
@@ -63,13 +73,13 @@ public final class Icons {
         synchronized (RINGS) {
             ring = RINGS.get(key);
             if (ring == null) {
-                android.graphics.Bitmap full = android.graphics.Bitmap.createBitmap(n, n, android.graphics.Bitmap.Config.ARGB_8888);
+                android.graphics.Bitmap full = exact(android.graphics.Bitmap.createBitmap(n, n, android.graphics.Bitmap.Config.ARGB_8888));
                 Canvas fc = new Canvas(full);
                 if (code != null) weatherShape(fc, code, half + qx / 4f, half + qy / 4f, r, MASK);
                 else shape(fc, type, half + qx / 4f, half + qy / 4f, r, MASK, 0xFFFFFFFF);
-                android.graphics.Bitmap a = full.extractAlpha();
+                android.graphics.Bitmap a = exact(full.extractAlpha());
                 full.recycle();
-                ring = android.graphics.Bitmap.createBitmap(n, n, android.graphics.Bitmap.Config.ALPHA_8);
+                ring = exact(android.graphics.Bitmap.createBitmap(n, n, android.graphics.Bitmap.Config.ALPHA_8));
                 Canvas rc = new Canvas(ring);
                 Paint q = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
                 q.setColor(0xFF000000);
@@ -164,7 +174,7 @@ public final class Icons {
             float v = Math.max(0f, Math.min(1f, (a[i] - 0.5f) * 3.2f + 0.5f));
             px[i] = (Math.round(v * 255) << 24) | 0xFFFFFF;
         }
-        android.graphics.Bitmap out = android.graphics.Bitmap.createBitmap(W, H, android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.Bitmap out = exact(android.graphics.Bitmap.createBitmap(W, H, android.graphics.Bitmap.Config.ARGB_8888));
         out.setPixels(px, 0, W, 0, 0, W, H);
         return down(out, w, h);
     }

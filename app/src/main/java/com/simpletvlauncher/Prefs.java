@@ -90,7 +90,29 @@ public class Prefs {
     public void setBootHome(boolean v) { sp.edit().putBoolean("bootHome", v).apply(); }
     /** Приложение, которое запускается при включении устройства (пакет; пусто — не запускать). */
     public String autoApp() { return sp.getString("autoApp", ""); }
-    public void setAutoApp(String v) { sp.edit().putString("autoApp", v).apply(); }
+    public void setAutoApp(String v) {
+        sp.edit().putString("autoApp", v).apply();
+        if (v.isEmpty()) setWakeApp(false);         // строка скрыта без приложения — не оставляем настройку включённой незаметно
+        else setAutoInput("", "");                  // при включении открывается что-то одно: приложение или вход
+    }
+    /** Вход (HDMI, AV…), на который телевизор переключается при включении (пусто — не переключаться), и его название для настроек. */
+    public String autoInput() { return sp.getString("autoInput", ""); }
+    public String autoInputName() { return sp.getString("autoInputName", ""); }
+    public void setAutoInput(String id, String name) {
+        android.content.SharedPreferences.Editor e = sp.edit().putString("autoInput", id).putString("autoInputName", name);
+        if (id.isEmpty()) e.putBoolean("wakeInput", false);
+        else e.putString("autoApp", "").putBoolean("wakeApp", false);
+        e.apply();
+    }
+    /** Через сколько секунд после загрузки переключиться на вход ещё раз (0 — не повторять, по умолчанию). */
+    public int inputRepeat() { int s = sp.getInt("inputRepeat", 0); return s <= 0 ? 0 : Math.max(10, Math.min(s, 20)); }
+    public void setInputRepeat(int sec) { sp.edit().putInt("inputRepeat", sec).apply(); }
+    /** Через сколько секунд после загрузки ещё раз вывести главный экран лаунчера (0 — не повторять, по умолчанию). */
+    public int homeRepeat() { return sp.getInt("homeRepeat", 0); }
+    public void setHomeRepeat(int sec) { sp.edit().putInt("homeRepeat", sec).apply(); }
+    /** Переключаться на этот вход и после выхода устройства из сна (по умолчанию нет). */
+    public boolean wakeInput() { return sp.getBoolean("wakeInput", false); }
+    public void setWakeInput(boolean v) { sp.edit().putBoolean("wakeInput", v).apply(); }
     public boolean showTitle() { return sp.getBoolean("showTitle", true); }
     public void setShowTitle(boolean v) { sp.edit().putBoolean("showTitle", v).apply(); }
     public boolean showHdrs() { return sp.getBoolean("showHdrs", true); }

@@ -69,7 +69,6 @@ public class MainActivity extends Activity {
     private final int[] seqK = new int[6];
     private android.widget.Toast kidToast;
     private FrostPanel frost;
-    private final List<android.media.tv.TvInputInfo> inputs = new ArrayList<>();
 
     /** ScrollView, у которого верхний край прокрутки плавно уходит в прозрачность (маска DST_OUT). */
     static class FadeScroll extends ScrollView {
@@ -345,12 +344,13 @@ public class MainActivity extends Activity {
     };
 
     /**
-     * Запускает выбранное в настройках приложение, когда устройство только что включили. Срабатывает один раз за загрузку:
-     * если лаунчер потом выгрузился из памяти и стартовал заново, приложение повторно не открывается.
+     * Запускает выбранное в настройках приложение (или переключает на выбранный вход), когда устройство только что включили.
+     * Срабатывает один раз за загрузку: если лаунчер потом выгрузился из памяти и стартовал заново, повторно ничего не открывается.
      */
     private void maybeAutostartApp() {
-        final String pkg = prefs.autoApp();
-        if (pkg.isEmpty()) return;
+        final String pkg = prefs.autoApp(), input = prefs.autoInput();
+        final boolean homeBack = pkg.isEmpty() && input.isEmpty() && prefs.bootHome() && prefs.homeRepeat() > 0;
+        if (pkg.isEmpty() && input.isEmpty() && !homeBack) return;
         long up = android.os.SystemClock.elapsedRealtime();
         if (up > 5 * 60 * 1000L) return;            // включили давно — это уже не старт устройства
         int boots = -1;
@@ -358,7 +358,9 @@ public class MainActivity extends Activity {
         String id = boots != -1 ? "b" + boots : "t" + (System.currentTimeMillis() - up) / 60000L;     // номер загрузки, а если его нет — время старта системы
         if (id.equals(prefs.autoBootDone())) return;
         prefs.setAutoBootDone(id);                  // отмечаем до запуска, чтобы сбой приложения не вызвал повтор
-        h.postDelayed(() -> Wake.openAuto(this, pkg), 800);
+        if (homeBack) Wake.returnHomeAtBoot(this);
+        else if (!input.isEmpty()) h.postDelayed(() -> Wake.openInputAtBoot(this, input), 1500);     // службе входов при загрузке нужно чуть больше времени
+        else h.postDelayed(() -> Wake.openAuto(this, pkg), 800);
     }
 
     // ---- выход из сна: возврат на главный экран, по желанию — приложение автозапуска ----
@@ -418,6 +420,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        Wake.cancelRepeat();     // вернулись в лаунчер: повторное переключение на вход уже не нужно
         L.init(this);
         if (L.version != langV || screenChanged() || fsBuilt != UI.fs || tkBuilt != prefs.titleK() || shapeBuilt != prefs.tileShape()) { recreate(); return; }      // сменили язык, размер шрифта, форму плиток или разрешение — экран строится заново
         resumed = true;
@@ -1387,6 +1390,7 @@ public class MainActivity extends Activity {
     private Runnable longRun;
 
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        Wake.cancelHomeReturn();     // взяли пульт — сами решают, что на экране. Любое событие: первое нажатие после загрузки может прийти только отпусканием
         int code = e.getKeyCode();      // пока экран пуст, стрелки и ОК ни на что не действуют
         if (!ready && (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN || code == KeyEvent.KEYCODE_DPAD_LEFT
                 || code == KeyEvent.KEYCODE_DPAD_RIGHT || code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER)) return true;
@@ -1717,126 +1721,8 @@ public class MainActivity extends Activity {
         }));
     }
 
-    /** Кнопка «Источник» нужна только телевизору: у приставки нет входных портов (HDMI/AV/антенна). */
-    private void refreshInputs() {
-        inputs.clear();
-        try {
-            android.media.tv.TvInputManager tm = (android.media.tv.TvInputManager) getSystemService(Context.TV_INPUT_SERVICE);
-            if (tm != null) {
-                // HDMI-порт с подключённым CEC-устройством система показывает дважды: сам порт и отдельный вход самого устройства
-                // (его родитель — этот порт). Оба ведут на одно и то же, поэтому порт, у которого есть такой дочерний вход, пропускаем.
-                List<android.media.tv.TvInputInfo> all = tm.getTvInputList();
-                java.util.Set<String> parents = new java.util.HashSet<>();
-                for (android.media.tv.TvInputInfo i : all) {
-                    if (i.isPassthroughInput() && i.getParentId() != null) parents.add(i.getParentId());
-                }
-                java.util.Map<String, String> labelById = new java.util.HashMap<>();
-                for (android.media.tv.TvInputInfo i : all) labelById.put(i.getId(), rawLabel(i));
-                inputLabel.clear();
-                for (android.media.tv.TvInputInfo i : all) {
-                    if (!i.isPassthroughInput() || parents.contains(i.getId())) continue;
-                    String lb = rawLabel(i);
-                    // у входа подключённого устройства название бывает пустым или «null» — тогда берём название порта (HDMI 1…)
-                    if (lb.isEmpty() && i.getParentId() != null) lb = labelById.get(i.getParentId()) == null ? "" : labelById.get(i.getParentId());
-                    if (lb.isEmpty()) continue;
-                    int kind = sourceIcon(i, lb);
-                    boolean hdmi = kind == Icons.SRC_HDMI;
-                    boolean av = kind == Icons.SRC_AV || kind == Icons.SRC_SVIDEO || kind == Icons.SRC_COMPONENT
-                            || kind == Icons.SRC_VGA || kind == Icons.SRC_DVI || kind == Icons.SRC_SCART;
-                    if (!hdmi && !av) continue;            // только HDMI и AV: без антенны, USB и прочих служебных входов
-                    try { if (i.isHidden(this)) continue; } catch (Throwable ignored) {}        // скрытые в настройках ТВ входы
-                    if (av) {                                // разъёмы AV, которых у телевизора по факту нет, система тоже перечисляет
-                        try { if (tm.getInputState(i.getId()) == android.media.tv.TvInputManager.INPUT_STATE_DISCONNECTED) continue; } catch (Throwable ignored) {}
-                    }
-                    inputs.add(i);
-                    // номер порта: из названия порта (у входа устройства — из названия его родителя), иначе из идентификатора (…/HW5)
-                    String base = i.getParentId() != null && labelById.get(i.getParentId()) != null && !labelById.get(i.getParentId()).isEmpty()
-                            ? labelById.get(i.getParentId()) : lb;
-                    int num = hdmi ? hdmiNumber(i, lb, labelById.get(i.getParentId()), base) : portNumber(base, i.getId());
-                    if (hdmi && num != 1000) lb = "HDMI " + num;        // названия, заданные в самом ТВ («Xbox», «Приставка»…), не используем
-                    inputLabel.put(i.getId(), lb);
-                    inputOrder.put(i.getId(), num);
-                }
-                // HDMI по возрастанию номера порта, под ними AV (тоже по порядку)
-                java.util.Collections.sort(inputs, (a, b) -> {
-                    int ka = sourceIcon(a, inputLabel.get(a.getId())) == Icons.SRC_HDMI ? 0 : 1;
-                    int kb = sourceIcon(b, inputLabel.get(b.getId())) == Icons.SRC_HDMI ? 0 : 1;
-                    if (ka != kb) return ka - kb;
-                    int na = inputOrder.get(a.getId()), nb = inputOrder.get(b.getId());
-                    return na != nb ? Integer.compare(na, nb) : inputLabel.get(a.getId()).compareToIgnoreCase(inputLabel.get(b.getId()));
-                });
-            }
-        } catch (Throwable ignored) {}
-    }
-
-    private final java.util.Map<String, String> inputLabel = new java.util.HashMap<>();
-    private final java.util.Map<String, Integer> inputOrder = new java.util.HashMap<>();
-
-    /** Номер в названии («HDMI 2» → 2); нет — число в конце идентификатора («…/HW5» → 5); иначе в конец списка. */
-    private static int portNumber(String label, String id) {
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+)\\s*$").matcher(label == null ? "" : label.trim());
-        if (m.find()) { try { return Integer.parseInt(m.group(1)); } catch (Throwable ignored) {} }
-        m = java.util.regex.Pattern.compile("(\\d+)\\s*$").matcher(id == null ? "" : id);
-        if (m.find()) { try { return Integer.parseInt(m.group(1)); } catch (Throwable ignored) {} }
-        return 1000;
-    }
-
-    /** Номер порта HDMI без оглядки на имена, которые пользователь дал входам в ТВ: «HDMI N» в названии → номер порта из системы → число в идентификаторе. */
-    private static int hdmiNumber(android.media.tv.TvInputInfo in, String own, String parent, String base) {
-        java.util.regex.Pattern pt = java.util.regex.Pattern.compile("^HDMI\\s*(\\d+)$", java.util.regex.Pattern.CASE_INSENSITIVE);
-        for (String s : new String[]{own, parent}) {
-            if (s == null) continue;
-            java.util.regex.Matcher m = pt.matcher(s.trim());
-            if (m.find()) { try { return Integer.parseInt(m.group(1)); } catch (Throwable ignored) {} }
-        }
-        try {
-            Object info = android.media.tv.TvInputInfo.class.getMethod("getHdmiDeviceInfo").invoke(in);
-            if (info != null) {
-                int pid = (Integer) info.getClass().getMethod("getPortId").invoke(info);
-                if (pid > 0) return pid;
-            }
-        } catch (Throwable ignored) {}
-        return portNumber(null, in.getParentId() != null ? in.getParentId() : in.getId());
-    }
-
-    /** Название входа; пустая строка, если системе нечего показать (в том числе буквально «null»). */
-    private String rawLabel(android.media.tv.TvInputInfo in) {
-        CharSequence cs = null;
-        // у HDMI имя, заданное пользователем в настройках ТВ, игнорируем — нужен системный «HDMI N»
-        if (in.getType() != android.media.tv.TvInputInfo.TYPE_HDMI) { try { cs = in.loadCustomLabel(this); } catch (Throwable ignored) {} }
-        if (cs == null || cs.length() == 0) { try { cs = in.loadLabel(this); } catch (Throwable ignored) {} }
-        String s = cs == null ? "" : cs.toString().trim();
-        return s.equalsIgnoreCase("null") ? "" : s;
-    }
-
     private boolean showSource() {
         return prefs.showSourceBtn();
-    }
-
-    /** Значок по типу разъёма; если система тип не сообщает (OTHER) — по названию. */
-    private static int sourceIcon(android.media.tv.TvInputInfo in, String label) {
-        switch (in.getType()) {
-            case android.media.tv.TvInputInfo.TYPE_HDMI: return Icons.SRC_HDMI;
-            case android.media.tv.TvInputInfo.TYPE_DISPLAY_PORT: return Icons.SRC_DP;
-            case android.media.tv.TvInputInfo.TYPE_COMPOSITE: return Icons.SRC_AV;
-            case android.media.tv.TvInputInfo.TYPE_SVIDEO: return Icons.SRC_SVIDEO;
-            case android.media.tv.TvInputInfo.TYPE_COMPONENT: return Icons.SRC_COMPONENT;
-            case android.media.tv.TvInputInfo.TYPE_VGA: return Icons.SRC_VGA;
-            case android.media.tv.TvInputInfo.TYPE_DVI: return Icons.SRC_DVI;
-            case android.media.tv.TvInputInfo.TYPE_SCART: return Icons.SRC_SCART;
-            case android.media.tv.TvInputInfo.TYPE_TUNER: return Icons.SRC_TUNER;
-            default: break;
-        }
-        String l = label.toLowerCase(java.util.Locale.ROOT);
-        if (l.contains("hdmi")) return Icons.SRC_HDMI;
-        if (l.contains("displayport") || l.matches(".*\\bdp\\b.*")) return Icons.SRC_DP;
-        if (l.contains("component") || l.contains("ypbpr")) return Icons.SRC_COMPONENT;
-        if (l.contains("composite") || l.contains("cvbs") || l.matches(".*\\bav\\s*\\d?\\b.*")) return Icons.SRC_AV;
-        if (l.contains("vga") || l.matches(".*\\bpc\\b.*")) return Icons.SRC_VGA;
-        if (l.contains("dvi")) return Icons.SRC_DVI;
-        if (l.contains("scart")) return Icons.SRC_SCART;
-        if (l.contains("atv") || l.contains("dtv") || l.contains("tuner") || l.contains("антенн") || l.contains("кабел") || l.contains("эфир")) return Icons.SRC_TUNER;
-        return Icons.INPUT;
     }
 
     /**
@@ -1872,7 +1758,7 @@ public class MainActivity extends Activity {
 
     private void pickSource() {
         if (openSystemSourcePanel()) return;
-        refreshInputs();
+        final List<Inputs.Entry> inputs = Inputs.list(this);
         if (inputs.isEmpty()) {
             android.widget.Toast.makeText(this, L.t("Источники сигнала не найдены"), android.widget.Toast.LENGTH_SHORT).show();
             return;
@@ -1880,13 +1766,12 @@ public class MainActivity extends Activity {
         String[] names = new String[inputs.size()];
         int[] kinds = new int[names.length];
         for (int i = 0; i < names.length; i++) {
-            android.media.tv.TvInputInfo in = inputs.get(i);
-            names[i] = inputLabel.get(in.getId());
-            kinds[i] = sourceIcon(in, names[i]);
+            names[i] = inputs.get(i).label;
+            kinds[i] = inputs.get(i).kind;
         }
         show(GlassDialog.menuIcons(this, L.t("Источник сигнала"), names, kinds, i -> {
             try {
-                Uri u = android.media.tv.TvContract.buildChannelUriForPassthroughInput(inputs.get(i).getId());
+                Uri u = android.media.tv.TvContract.buildChannelUriForPassthroughInput(inputs.get(i).id);
                 startActivity(new Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             } catch (Throwable t) {
                 android.widget.Toast.makeText(this, L.t("Не удалось переключить источник"), android.widget.Toast.LENGTH_SHORT).show();

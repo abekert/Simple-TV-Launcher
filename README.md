@@ -61,7 +61,7 @@ A lightweight tvOS-style Android TV launcher with a frosted-glass look: app tile
 
 ### System
 - The Home button opens the launcher (requires accessibility) and returns the selection to the tile of the app you just left
-- Autostart at boot, return to the home screen on wake, launch a chosen app at boot or on wake
+- Autostart at boot, return to the home screen on wake, launch a chosen app at boot or on wake, switch to a chosen TV input (HDMI, AV) at boot or on wake; after a restart, switching to the input or bringing the launcher back can optionally be repeated if another HDMI device takes over the screen
 - Can be forced as the default launcher via ADB or root
 
 ### Backup and languages

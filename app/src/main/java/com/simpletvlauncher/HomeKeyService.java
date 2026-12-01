@@ -62,7 +62,8 @@ public class HomeKeyService extends AccessibilityService {
             if (SystemClock.elapsedRealtime() - pollStart > MAX_MS) { setPolling(false); return; }
             String auto = new Prefs(HomeKeyService.this).autoApp();
             // лаунчер на экране — задача выполнена; то же, если уже открылось приложение автозапуска (иначе лаунчер перехватил бы экран у него)
-            if (getPackageName().equals(fg) || (!auto.isEmpty() && auto.equals(fg))) { setPolling(false); return; }
+            // после переключения на вход сверху окно телевизора с неизвестным заранее пакетом — его тоже не перекрываем
+            if (Wake.inputOpened() || getPackageName().equals(fg) || (!auto.isEmpty() && auto.equals(fg))) { setPolling(false); return; }
             openHome();
             h.postDelayed(this, POLL_MS);
         }
@@ -121,6 +122,8 @@ public class HomeKeyService extends AccessibilityService {
     }
 
     @Override protected boolean onKeyEvent(KeyEvent e) {
+        Wake.cancelRepeat();        // пользователь взял пульт — повторно вход не переключаем
+        Wake.cancelHomeReturn();    // и лаунчер поверх открытого не выводим
         if (e.getKeyCode() != KeyEvent.KEYCODE_HOME) { if (polling) setPolling(false); return false; }      // пользователь сам взялся за пульт — не мешаем
         if (!new Prefs(this).homeKey()) return false;         // перехват «Домой» выключен в настройках
         // рабочий стол уже на экране — выбор переносится сразу при нажатии, без запуска через систему (он запаздывает)

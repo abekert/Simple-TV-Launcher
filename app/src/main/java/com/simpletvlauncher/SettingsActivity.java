@@ -297,15 +297,77 @@ public class SettingsActivity extends Activity {
         divider();
         // оба пункта включены по умолчанию, но без доступа к спецвозможностям не работают — пока он нужен, но не получен, рядом с «Вкл» жёлтый «!»
         warn(row(L.t("Кнопка домой ведёт в Simple TV Launcher (нужны спецвозможности)"), () -> prefs.homeKey() ? L.t("Вкл") : L.t("Выкл"), () -> prefs.setHomeKey(!prefs.homeKey())), prefs::homeKey);
-        warn(row(L.t("Автозапуск лаунчера при включении устройства (нужны спецвозможности)"), () -> prefs.bootHome() ? L.t("Вкл") : L.t("Выкл"), () -> prefs.setBootHome(!prefs.bootHome())), prefs::bootHome);
-        toggle(L.t("Возвращаться на главный экран лаунчера при выходе из сна"), prefs::wakeHome, v -> { prefs.setWakeHome(v); if (v) prefs.setWakeApp(false); });
+        bootRow = row(L.t("Автозапуск лаунчера при включении устройства (нужны спецвозможности)"), () -> prefs.bootHome() ? L.t("Вкл") : L.t("Выкл"), () -> {
+            prefs.setBootHome(!prefs.bootHome());
+            build();            // строка про возврат лаунчера есть только при включённом автозапуске
+            if (bootRow != null) bootRow.requestFocus();
+        });
+        warn(bootRow, prefs::bootHome);
+        // только телевизору (есть входы) и только когда при включении остаётся сам лаунчер, а не приложение или вход
+        if (prefs.bootHome() && prefs.autoApp().isEmpty() && prefs.autoInput().isEmpty() && !Inputs.list(this).isEmpty())
+            row(L.t("Вернуть лаунчер после перезагрузки (если другое устройство забирает экран)"), () -> repeatName(prefs.homeRepeat()), this::askHomeRepeat);
+        toggle(L.t("Возвращаться на главный экран лаунчера при выходе из сна"), prefs::wakeHome, v -> { prefs.setWakeHome(v); if (v) { prefs.setWakeApp(false); prefs.setWakeInput(false); } });
         final GlassView access = row(L.t("Доступ к спецвозможностям"), () -> HomeFix.isOn(this) ? L.t("Получен") : L.t("Отсутствует"), () -> HomeFix.showHelp(this, this::refresh));
         refreshers.add(() -> { access.tint = HomeFix.needed(this) ? 0x70FFB020 : 0; access.invalidate(); });     // подсвечена, пока доступ нужен, но не получен
         divider();
-        row(L.t("Запускать выбранное приложение при включении устройства"), this::autoLabel, this::askAutoApp);
-        toggle(L.t("Запускать выбранное приложение при выходе из сна"), prefs::wakeApp, v -> { prefs.setWakeApp(v); if (v) prefs.setWakeHome(false); });
+        autoRow = row(L.t("Запускать выбранное приложение при включении устройства"), this::autoLabel, this::askAutoApp);
+        if (!prefs.autoApp().isEmpty())
+            toggle(L.t("Запускать выбранное приложение при выходе из сна"), prefs::wakeApp, v -> { prefs.setWakeApp(v); if (v) { prefs.setWakeHome(false); prefs.setWakeInput(false); } });
+        // строки про вход нужны только телевизору: у приставки входных портов нет
+        if (!prefs.autoInput().isEmpty() || !Inputs.list(this).isEmpty()) {
+            divider();
+            inputRow = row(L.t("Переключаться на HDMI-вход при включении устройства"), () -> prefs.autoInput().isEmpty() ? L.t("не выбран") : prefs.autoInputName(), this::askAutoInput);
+            if (!prefs.autoInput().isEmpty()) {
+                row(L.t("Повторить переключение после перезагрузки (если другое устройство забирает экран)"), () -> repeatName(prefs.inputRepeat()), this::askInputRepeat);
+                toggle(L.t("Переключаться на выбранный вход при выходе из сна"), prefs::wakeInput, v -> { prefs.setWakeInput(v); if (v) { prefs.setWakeHome(false); prefs.setWakeApp(false); } });
+            }
+        }
         divider();
         row(L.t("О приложении"), () -> L.t("версия ") + versionName(), this::showAbout);
+    }
+
+    private GlassView autoRow, inputRow, bootRow;
+
+    /** Вход, на который телевизор переключится при включении: те же названия и значки, что в меню источника сигнала. */
+    private void askAutoInput() {
+        final List<Inputs.Entry> inputs = Inputs.list(this);
+        if (inputs.isEmpty() && prefs.autoInput().isEmpty()) { toast(L.t("Источники сигнала не найдены")); return; }
+        String[] names = new String[inputs.size() + 1];
+        int[] kinds = new int[names.length];
+        names[0] = L.t("Не использовать");
+        kinds[0] = Icons.INPUT;
+        int cur = 0;
+        for (int i = 0; i < inputs.size(); i++) {
+            names[i + 1] = inputs.get(i).label;
+            kinds[i + 1] = inputs.get(i).kind;
+            if (cur == 0 && inputs.get(i).port.equals(prefs.autoInput())) cur = i + 1;
+        }
+        GlassDialog.menuIcons(this, L.t("Переключаться на HDMI-вход при включении устройства"), names, kinds, cur, i -> {
+            if (i == 0) prefs.setAutoInput("", "");
+            else prefs.setAutoInput(inputs.get(i - 1).port, inputs.get(i - 1).label);
+            build();            // строка про выход из сна есть только при выбранном входе
+            if (inputRow != null) inputRow.requestFocus();
+        }).show();
+    }
+
+    private static final int[] REPEAT_SEC = {0, 10, 15, 20};
+    private static final String[] REPEAT_NAMES = {"Выкл", "через 10 секунд", "через 15 секунд", "через 20 секунд"};
+
+    private static String repeatName(int sec) {
+        for (int i = 0; i < REPEAT_SEC.length; i++) if (REPEAT_SEC[i] == sec) return L.t(REPEAT_NAMES[i]);
+        return L.t(REPEAT_NAMES[0]);
+    }
+
+    private void askInputRepeat() {
+        int cur = 0;
+        for (int i = 0; i < REPEAT_SEC.length; i++) if (REPEAT_SEC[i] == prefs.inputRepeat()) cur = i;
+        askOpt(L.t("Повторить переключение после перезагрузки"), REPEAT_NAMES, cur, i -> prefs.setInputRepeat(REPEAT_SEC[i]));
+    }
+
+    private void askHomeRepeat() {
+        int cur = 0;
+        for (int i = 0; i < REPEAT_SEC.length; i++) if (REPEAT_SEC[i] == prefs.homeRepeat()) cur = i;
+        askOpt(L.t("Вернуть лаунчер после перезагрузки"), REPEAT_NAMES, cur, i -> prefs.setHomeRepeat(REPEAT_SEC[i]));
     }
 
     interface Getter { boolean get(); }
@@ -537,7 +599,8 @@ public class SettingsActivity extends Activity {
                 }
                 GlassDialog.menu(this, L.t("Запускать выбранное приложение при включении устройства"), names, cur, i -> {
                     prefs.setAutoApp(i == 0 ? "" : apps.get(i - 1).pkg);
-                    refresh();
+                    build();            // строка про выход из сна есть только при выбранном приложении (а выбор приложения сбрасывает вход)
+                    if (autoRow != null) autoRow.requestFocus();
                 }).show();
             });
         });

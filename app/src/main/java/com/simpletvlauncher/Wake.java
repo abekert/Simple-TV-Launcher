@@ -6,19 +6,24 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 
-/** Выход устройства из сна и запуск приложения автозапуска. Общая защита от двойного срабатывания (будят сразу и служба, и главный экран). */
+/** Выход устройства из сна, запуск приложения автозапуска и переключение на вход. Общая защита от двойного срабатывания (будят сразу и служба, и главный экран). */
 final class Wake {
     private Wake() {}
 
     private static long last;       // когда приложение открывали в последний раз
     private static long lastWake;   // когда в последний раз обрабатывали пробуждение
 
+    private static volatile boolean inputOpened;    // после запуска процесса уже переключались на вход
+
+    /** Служба «кнопка Домой» после переключения на вход не должна возвращать лаунчер поверх него. */
+    static boolean inputOpened() { return inputOpened; }
+
     /** Устройство только что включили: загрузку обрабатывает отдельная логика, а сон сразу после неё считать не нужно. */
     static boolean afterBoot() { return SystemClock.elapsedRealtime() < 90000L; }
 
     /**
      * Устройство проснулось: возвращаем главный экран лаунчера поверх любого приложения и закрываем его настройки и список приложений
-     * (первая плитка в фокусе), а затем, если включено, открываем приложение автозапуска.
+     * (первая плитка в фокусе), а затем, если включено, открываем приложение автозапуска или переключаемся на выбранный вход.
      */
     static synchronized void wake(Context c) {
         long now = SystemClock.elapsedRealtime();
@@ -26,9 +31,10 @@ final class Wake {
         lastWake = now;
         final Context a = c.getApplicationContext();
         Prefs p = new Prefs(a);
-        final String pkg = p.autoApp();
+        final String pkg = p.autoApp(), input = p.autoInput();
         if (p.wakeHome()) goHome(a);
         else if (p.wakeApp() && !pkg.isEmpty()) new Handler(Looper.getMainLooper()).postDelayed(() -> openAuto(a, pkg), 500);
+        else if (p.wakeInput() && !input.isEmpty()) new Handler(Looper.getMainLooper()).postDelayed(() -> openInput(a, input), 500);
     }
 
     static void goHome(Context c) {
@@ -37,6 +43,72 @@ final class Wake {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
         } catch (Throwable ignored) {}
     }
+
+    /** Переключает телевизор на вход по его идентификатору. Повтор в течение 20 секунд игнорируется. */
+    static synchronized boolean openInput(Context c, String id) {
+        if (id == null || id.isEmpty()) return false;
+        long now = SystemClock.elapsedRealtime();
+        if (last != 0 && now - last < 20000L) return false;
+        if (!switchTo(c, id, 0)) return false;
+        last = now;
+        inputOpened = true;
+        return true;
+    }
+
+    private static boolean switchTo(Context c, String id, int extraFlags) {
+        try {
+            c.startActivity(new Intent(Intent.ACTION_VIEW, android.media.tv.TvContract.buildChannelUriForPassthroughInput(id))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | extraFlags));
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static final Handler REPEAT = new Handler(Looper.getMainLooper());
+
+    /**
+     * Переключение после загрузки. Приставка на другом порту может проснуться позже и забрать экран по HDMI-CEC;
+     * помешать этому приложение не может, поэтому по настройке через заданное время переключается на свой вход ещё раз.
+     * Какой вход открыт сейчас, узнать нельзя: повтор отменяется, если пользователь вернулся в лаунчер или нажал кнопку.
+     */
+    static void openInputAtBoot(Context c, final String id) {
+        if (!openInput(c, id)) return;
+        final Context a = c.getApplicationContext();
+        int sec = new Prefs(a).inputRepeat();
+        cancelRepeat();
+        if (sec <= 0) return;
+        REPEAT.postDelayed(() -> {
+            android.os.PowerManager pm = (android.os.PowerManager) a.getSystemService(Context.POWER_SERVICE);
+            if (pm != null && !pm.isInteractive()) return;          // телевизор уже выключили
+            // CLEAR_TOP: иначе, если экран входа уже открыт, система может только поднять его, не передав запрос заново
+            if (id.equals(new Prefs(a).autoInput())) switchTo(a, id, Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        }, sec * 1000L);
+    }
+
+    static void cancelRepeat() { REPEAT.removeCallbacksAndMessages(null); }
+
+    private static final Handler HOME_BACK = new Handler(Looper.getMainLooper());
+
+    /**
+     * То же для автозапуска лаунчера: через заданное время после его появления при загрузке снова выводим главный экран поверх входа,
+     * на который телевизор переключила проснувшаяся приставка. Здесь лаунчер на экране с самого начала, поэтому
+     * возврат отменяет только нажатие кнопки.
+     */
+    static void returnHomeAtBoot(Context c) {
+        final Context a = c.getApplicationContext();
+        int sec = new Prefs(a).homeRepeat();
+        cancelHomeReturn();
+        if (sec <= 0) return;
+        HOME_BACK.postDelayed(() -> {
+            android.os.PowerManager pm = (android.os.PowerManager) a.getSystemService(Context.POWER_SERVICE);
+            if (pm != null && !pm.isInteractive()) return;          // телевизор уже выключили
+            Prefs p = new Prefs(a);
+            if (p.bootHome() && p.autoApp().isEmpty() && p.autoInput().isEmpty()) goHome(a);
+        }, sec * 1000L);
+    }
+
+    static void cancelHomeReturn() { HOME_BACK.removeCallbacksAndMessages(null); }
 
     /** Открывает приложение. Повтор в течение 20 секунд игнорируется. */
     static synchronized boolean openAuto(Context c, String pkg) {

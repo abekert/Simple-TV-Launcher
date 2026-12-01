@@ -123,10 +123,10 @@ public class HighlightView extends View {
         int w = Math.max(1, getWidth()), h = Math.max(1, getHeight());
         if (bmp != null && (bmp.getWidth() != w || bmp.getHeight() != h)) { bmp.recycle(); bmp = null; }
         if (bmp2 != null && (!glowOn() || bmp2.getWidth() != w || bmp2.getHeight() != h)) { bmp2.recycle(); bmp2 = null; }
-        if (bmp == null) bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        if (bmp == null) { bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); bmp.setDensity(Bitmap.DENSITY_NONE); }
         draw(bmp, 0f);
         if (glowOn()) {
-            if (bmp2 == null) bmp2 = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            if (bmp2 == null) { bmp2 = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); bmp2.setDensity(Bitmap.DENSITY_NONE); }
             draw(bmp2, 60f);
         }
     }
