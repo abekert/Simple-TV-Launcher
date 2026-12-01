@@ -495,7 +495,7 @@ public class SettingsActivity extends Activity {
         Backup.factoryReset(this);
         toast(L.t("Настройки сброшены"));
         // задача пересоздаётся целиком: главный экран собирается заново, уже с начальными настройками
-        startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NEW_TASK));
+        Wake.startAsHome(this, Intent.FLAG_ACTIVITY_CLEAR_TASK);
         finish();
     }
 

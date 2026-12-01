@@ -39,9 +39,22 @@ final class Wake {
 
     static void goHome(Context c) {
         try {
-            c.startActivity(new Intent(c, MainActivity.class)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+            startAsHome(c, Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         } catch (Throwable ignored) {}
+    }
+
+    /**
+     * Открывает свой главный экран так же, как система открывает домашний (без указания класса, но только в своём пакете).
+     * Тогда Android считает задачу домашним экраном и не показывает её в «недавних», даже если лаунчер не выбран по умолчанию.
+     * Одного excludeFromRecents мало: самую последнюю задачу Android оставляет в списке и с ним.
+     */
+    static void startAsHome(Context c, int flags) {
+        try {
+            c.startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                    .setPackage(c.getPackageName()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | flags));
+        } catch (Throwable e) {     // прошивка не приняла такой запуск — открываемся по-старому, напрямую
+            c.startActivity(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | flags));
+        }
     }
 
     /** Переключает телевизор на вход по его идентификатору. Повтор в течение 20 секунд игнорируется. */

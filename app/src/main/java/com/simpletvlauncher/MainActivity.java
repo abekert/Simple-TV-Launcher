@@ -233,8 +233,23 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------ жизненный цикл
+    /** Открыли по значку (из другого лаунчера или из настроек системы), а не как домашний экран. */
+    private static boolean openedByIcon(Intent i) {
+        return i != null && Intent.ACTION_MAIN.equals(i.getAction()) && !i.hasCategory(Intent.CATEGORY_HOME)
+                && (i.hasCategory(Intent.CATEGORY_LEANBACK_LAUNCHER) || i.hasCategory(Intent.CATEGORY_LAUNCHER));
+    }
+
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        if (b == null && openedByIcon(getIntent())) {
+            // такая задача осталась бы в «недавних»: сразу открываемся заново как домашний экран, а эту закрываем, ничего не строя
+            try {
+                Wake.startAsHome(this, 0);
+                finish();
+                overridePendingTransition(0, 0);
+                return;
+            } catch (Throwable ignored) {}
+        }
         prefs = new Prefs(this);
         L.init(this);
         langV = L.version;
@@ -1871,8 +1886,7 @@ public class MainActivity extends Activity {
             bottom = Math.max(bottom, gap + weatherTextBounds.bottom);
         }
         float baseline = top <= bottom ? (hh - top - bottom) / 2f : hh / 2f;
-        // верхняя строка на пиксель левее: у крупных букв поле слева шире, и на глаз строки стоят не в одну линию
-        v.text(c, a, x - Math.max(1f, UI.scale(this)), baseline, hh * sa, ca, 1, Paint.Align.LEFT, mw);
+        v.text(c, a, x, baseline, hh * sa, ca, 1, Paint.Align.LEFT, mw);
         v.weatherLine = true;
         v.text(c, b, x, baseline + gap, hh * sb, cb, 1, Paint.Align.LEFT, mw);
         v.weatherLine = false;

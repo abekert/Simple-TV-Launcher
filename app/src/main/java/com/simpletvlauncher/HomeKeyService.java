@@ -116,8 +116,7 @@ public class HomeKeyService extends AccessibilityService {
 
     private void openHome() {
         try {
-            startActivity(new Intent(this, MainActivity.class)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+            Wake.startAsHome(this, Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         } catch (Throwable ignored) {}
     }
 

@@ -223,7 +223,7 @@ public class BackupPickerActivity extends Activity {
                 runOnUiThread(() -> {
                     if (er != null) { Toast.makeText(this, L.t("Не удалось восстановить: ") + er, Toast.LENGTH_LONG).show(); return; }
                     Toast.makeText(this, L.t("Настройки восстановлены"), Toast.LENGTH_SHORT).show();
-                    startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NEW_TASK));
+                    Wake.startAsHome(this, Intent.FLAG_ACTIVITY_CLEAR_TOP);
                     finish();
                 });
             });

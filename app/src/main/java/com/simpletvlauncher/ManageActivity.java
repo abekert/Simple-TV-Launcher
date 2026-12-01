@@ -32,6 +32,8 @@ public class ManageActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         prefs = new Prefs(this);
+        // экран теперь открывается и чужими программами (действие ALL_APPS): при детской защите из лаунчера он закрыт, значит и снаружи тоже
+        if (MainActivity.kidLocked(prefs)) { finish(); return; }
         s = UI.scale(this);
         favMode = getIntent().getBooleanExtra("fav", false);
         hideMode = getIntent().getBooleanExtra("hide", false);
