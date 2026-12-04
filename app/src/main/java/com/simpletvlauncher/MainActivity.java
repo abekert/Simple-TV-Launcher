@@ -241,7 +241,8 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        if (b == null && openedByIcon(getIntent())) {
+        // На Android 9 и ниже такой запуск возвращается в этот же (singleTask) экран, пока интерфейса ещё нет, поэтому там открываемся как есть
+        if (android.os.Build.VERSION.SDK_INT >= 29 && b == null && openedByIcon(getIntent())) {
             // такая задача осталась бы в «недавних»: сразу открываемся заново как домашний экран, а эту закрываем, ничего не строя
             try {
                 Wake.startAsHome(this, 0);
@@ -542,6 +543,11 @@ public class MainActivity extends Activity {
 
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
+        // перезапуск «как домашний экран» (см. onCreate) прошивка вернула в этот же, уже закрываемый экран: открываем новый напрямую
+        if (root == null) {
+            startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+            return;
+        }
         // одно нажатие Home на некоторых ТВ приходит дважды (от службы и от системы) — повтор в течение 2 секунд не обрабатываем,
         // иначе выбор плитки, сделанный сразу после Home, сбрасывался бы обратно на первую
         long now = android.os.SystemClock.elapsedRealtime();

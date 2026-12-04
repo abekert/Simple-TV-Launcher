@@ -623,10 +623,19 @@ public class SettingsActivity extends Activity {
         Weather.IO.execute(() -> {
             boolean ok = false;
             try {
-                final Process p = Runtime.getRuntime().exec(new String[]{"su", "-c", SET_HOME});
+                // команда передаётся на вход оболочки su: «su -c …» понимают Magisk и SuperSU, но не штатный su многих прошивок
+                final Process p = new ProcessBuilder("su").redirectErrorStream(true).start();
                 // менеджер root может ждать ответа пользователя; если его нет, не зависаем навсегда
                 new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(p::destroy, 30000);
-                ok = p.waitFor() == 0;
+                try (java.io.OutputStream in = p.getOutputStream()) {
+                    in.write((SET_HOME + "\nexit $?\n").getBytes("UTF-8"));
+                }
+                StringBuilder out = new StringBuilder();
+                try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream(), "UTF-8"))) {
+                    for (String line; (line = r.readLine()) != null; ) out.append(line).append('\n');
+                }
+                // часть прошивок сообщает об отказе только текстом, а код возврата оставляет нулевым
+                ok = p.waitFor() == 0 && out.indexOf("Error") < 0 && out.indexOf("Exception") < 0;
             } catch (Throwable ignored) {}
             final boolean res = ok;
             runOnUiThread(() -> toast(res ? L.t("Готово: Simple TV Launcher назначен главным") : L.t("Не удалось: root недоступен или команда отклонена")));

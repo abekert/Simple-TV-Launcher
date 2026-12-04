@@ -17,12 +17,20 @@ import java.nio.ByteBuffer;
  * Беззвучное видео на фоне (mp4), обрезка по центру. Зацикливание — без пауз: декодер не пересоздаётся и не сбрасывается,
  * в конце файла экстрактор просто перематывается на начало, а метки времени продолжают расти.
  * При уходе из лаунчера видео ставится на паузу (декодер остаётся), поэтому возврат мгновенный.
+ * Но на слабых устройствах система может забрать декодер у скрытого лаунчера (например, для YouTube) — тогда он создаётся заново.
  */
 public class VideoBg extends TextureView implements TextureView.SurfaceTextureListener {
+    private static final long[] RETRY_MS = {150, 700, 1500, 3000, 6000};    // паузы между попытками: чужой декодер освобождается не сразу
+
     private File file;
     private int vw, vh;
-    private boolean wantPlay;
+    private boolean wantPlay, paused;
     private Worker worker;
+    private int fails;      // сколько раз подряд декодер сорвался, так ничего толком и не показав
+
+    private final Runnable retry = new Runnable() {
+        @Override public void run() { if (wantPlay && !paused && worker == null && isAvailable()) startWorker(); }
+    };
 
     public VideoBg(Context c) {
         super(c);
@@ -44,7 +52,10 @@ public class VideoBg extends TextureView implements TextureView.SurfaceTextureLi
 
     public void play() {
         wantPlay = true;
-        if (worker != null) worker.paused = false;
+        paused = false;
+        fails = 0;
+        removeCallbacks(retry);
+        if (worker != null && worker.isAlive()) worker.paused = false;     // если декодер забрали во время паузы, поток это заметит и сообщит
         else if (isAvailable()) startWorker();
     }
 
@@ -57,12 +68,25 @@ public class VideoBg extends TextureView implements TextureView.SurfaceTextureLi
 
     /** Пауза без освобождения декодера. */
     public void pause() {
+        paused = true;
+        removeCallbacks(retry);
         if (worker != null) worker.paused = true;
     }
 
     public void stop() {
         wantPlay = false;
+        removeCallbacks(retry);
         killWorker();
+    }
+
+    /** Поток декодера закончился сам, без нашей команды: декодер отобрала система или он сломался. */
+    private void workerDied(Worker w) {
+        if (worker != w) return;
+        worker = null;
+        if (w.frames > 30) fails = 0;       // до этого видео нормально шло — считаем попытки заново
+        if (!wantPlay || paused || fails >= RETRY_MS.length) return;       // на паузе запустим при возврате; нечитаемый файл не мучаем
+        removeCallbacks(retry);
+        postDelayed(retry, RETRY_MS[fails++]);
     }
 
     private void startWorker() {
@@ -104,6 +128,7 @@ public class VideoBg extends TextureView implements TextureView.SurfaceTextureLi
 
     private final class Worker extends Thread {
         volatile boolean running = true, paused;
+        volatile int frames;        // сколько кадров показано
         private final File f;
         private final Surface surface;
 
@@ -182,14 +207,18 @@ public class VideoBg extends TextureView implements TextureView.SurfaceTextureLi
                             try { Thread.sleep(waitMs - 1); } catch (InterruptedException e) { if (!running) { codec.releaseOutputBuffer(out, false); break; } }
                         }
                         codec.releaseOutputBuffer(out, true);
+                        frames++;
                     }
                 }
             } catch (Throwable t) {
-                // файл не воспроизводится — остаётся градиент
+                // декодер забрала система или файл не воспроизводится — см. workerDied
             } finally {
-                try { if (codec != null) { codec.stop(); codec.release(); } } catch (Throwable ignored) {}
+                // по отдельности: у отобранного декодера stop() бросает ошибку, а release() всё равно нужен, иначе поверхность останется занятой
+                try { if (codec != null) codec.stop(); } catch (Throwable ignored) {}
+                try { if (codec != null) codec.release(); } catch (Throwable ignored) {}
                 try { ex.release(); } catch (Throwable ignored) {}
                 try { surface.release(); } catch (Throwable ignored) {}
+                if (running) post(new Runnable() { @Override public void run() { workerDied(Worker.this); } });
             }
         }
     }
