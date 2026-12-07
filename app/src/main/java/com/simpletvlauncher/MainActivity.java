@@ -56,7 +56,8 @@ public class MainActivity extends Activity {
     private LiquidGlass liquid;                 // стекло анимаций tvOS
     private boolean liquidOn;
     private HighlightView[] hls() { return new HighlightView[]{hlTop, hlGrid, hlTopR, hlGridR}; }
-    private GlassView weatherPill, capsule, btnVpn, btnNet, btnGear, btnSource, btnSearch, btnApps, btnLauncher;
+    private GlassView weatherPill, capsule, btnVpn, btnNet, btnGear, btnSource, btnSearch, btnApps, btnLauncher, btnBluetooth;
+    private BluetoothStatus bluetooth;
     private int langV;                  // версия языка, с которой построен экран
     private float fsBuilt;              // размер шрифта, с которым построен экран
     private float tkBuilt;              // размер названия приложения, с которым построен экран
@@ -130,6 +131,10 @@ public class MainActivity extends Activity {
     private int deleteIdx;              // его место в сетке: после удаления выбор переходит на соседнее приложение
     private long deleteAt;
     private AppTile movingTile;
+    private GlassView movingButton;
+    private List<GlassView> movingButtons;
+    private boolean movingTop;
+    private int moveExitKey;
     private boolean vpn, eth, wifi;
     private boolean noInet;                 // сеть подключена, но интернета нет (показываем перечёркнутый значок)
     private long badSince;                  // с какого момента система считает интернет недоступным (0 — доступен)
@@ -312,6 +317,17 @@ public class MainActivity extends Activity {
         place(sv, 0, vy, W, H - vy);
         root.addView(hlTopR, new FrameLayout.LayoutParams(-1, -1));      // кольцо верхних кнопок — поверх них
         setContentView(root);
+        root.getViewTreeObserver().addOnPreDrawListener(() -> {
+            // Focus can survive a hidden overlay without another onFocusChange callback.
+            View focus = getCurrentFocus();
+            if (ready && hasWindowFocus() && !UI.tvos && focus instanceof GlassView
+                    && (focus.getParent() == root || focus.getParent() == content)) {
+                boolean grid = focus.getParent() == content;
+                HighlightView wanted = ((GlassView) focus).solidFocus ? (grid ? hlGrid : hlTop) : (grid ? hlGridR : hlTopR);
+                if (wanted.getVisibility() != View.VISIBLE || framed != focus) moveHighlight(focus);
+            }
+            return true;
+        });
         liquid = LiquidGlass.watch(getWindow());
         liquid.hold(true);
         // реальная высота окна может быть меньше экрана (системные панели): прокрутка должна доходить до конца
@@ -327,6 +343,7 @@ public class MainActivity extends Activity {
         f.addAction(Intent.ACTION_PACKAGE_ADDED);
         f.addAction(Intent.ACTION_PACKAGE_REMOVED);
         f.addAction(Intent.ACTION_PACKAGE_REPLACED);
+        f.addAction(Intent.ACTION_PACKAGE_CHANGED);
         f.addDataScheme("package");
         registerReceiver(pkgReceiver, f);
         registerReceiver(screenOnRx, new IntentFilter(Intent.ACTION_SCREEN_ON));
@@ -414,6 +431,8 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         super.onDestroy();
+        if (bluetooth != null) bluetooth.stop();
+        if (bluetooth != null) bluetooth.closePanel();
         try { unregisterReceiver(homeKeyRx); } catch (Throwable ignored) {}
         try { unregisterReceiver(pkgReceiver); } catch (Throwable ignored) {}
         try { unregisterReceiver(screenOnRx); } catch (Throwable ignored) {}
@@ -449,6 +468,15 @@ public class MainActivity extends Activity {
             if (!all.isEmpty()) applyApps();
         }
         if (namesBuilt != null && !namesBuilt.equals(prefs.appNamesRaw())) loadApps();      // приложению задали своё имя во «Всех приложениях»
+        // Системное подтверждение сопряжения/разрешения закрылось над нашим меню.
+        // Фон и сетка уже готовы: не перезагружаем их и не сбрасываем подсветку.
+        if (bluetooth != null && bluetooth.panelShown()) {
+            if (prefs.bgMode() == 2) video.play();
+            h.removeCallbacks(tick); h.post(tick);
+            bluetooth.resumePanel(); updateBluetooth();
+            startNetPoll(); registerNet(); scheduleWallpaper();
+            return;
+        }
         applyBackground();
         bg.syncLook();
         h.removeCallbacks(tick);        // onPause останавливает часы, а onStart после короткой паузы не вызывается — запускаем их здесь
@@ -513,6 +541,8 @@ public class MainActivity extends Activity {
     private final Runnable lateResume = new Runnable() {
         @Override public void run() {
             scheduleWallpaper();
+            if (bluetooth != null) bluetooth.resumePanel();
+            updateBluetooth();
             updateNet();
             startNetPoll();
             registerNet();
@@ -530,6 +560,9 @@ public class MainActivity extends Activity {
 
     @Override protected void onPause() {
         super.onPause();
+        if (movingButton != null) endMove();
+        cancelOk();
+        if (bluetooth != null) bluetooth.stop();
         resumed = false;
         if (onScreen == this) onScreen = null;
         video.pause();
@@ -560,6 +593,7 @@ public class MainActivity extends Activity {
 
     private void homePressed() {
         // нажатие Home: закрыть всё лишнее и вернуться на плитку приложения, из которого вышли; на самом столе — к первой
+        if (bluetooth != null) bluetooth.closePanel();
         if (dialog != null && dialog.isShowing()) dialog.dismiss();
         if (moving) endMove();
         AppTile back = null;
@@ -595,6 +629,7 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
+        if (bluetooth != null && bluetooth.back()) return;
         if (moving) { endMove(); return; }
         goFirst();      // лаунчер не закрывается кнопкой «Назад»: она возвращает выбор на первую плитку, как «Домой»
     }
@@ -759,10 +794,16 @@ public class MainActivity extends Activity {
         btnSource = glass(ph / 2, Icons.INPUT, null);
         btnVpn = glass(ph / 2, Icons.VPN, null);
         btnNet = glass(ph / 2, Icons.WIFI, null);
+        btnVpn.title = L.t("VPN выключен");
+        btnNet.title = L.t("Нет подключения");
+        bluetooth = new BluetoothStatus(this, this::updateBluetooth);
+        btnBluetooth = glass(ph / 2, Icons.BLUETOOTH, null);
+        btnBluetooth.title = L.t("Bluetooth-устройства");
+        btnBluetooth.setOnClickListener(v -> { if (!kidBlocked()) bluetooth.openPanel(); });
         btnGear = glass(ph / 2, Icons.GEAR, null);
         btnApps = glass(ph / 2, Icons.GRID, null);
         btnLauncher = glass(ph / 2, Icons.TUNE, null);
-        for (GlassView g : new GlassView[]{btnSearch, btnSource, btnVpn, btnNet, btnApps, btnGear, btnLauncher}) { g.plain = true; place(g, 0, topY, ph, ph); }
+        for (GlassView g : new GlassView[]{btnSearch, btnSource, btnVpn, btnNet, btnBluetooth, btnApps, btnGear, btnLauncher}) { g.plain = true; place(g, 0, topY, ph, ph); }
         // кнопки нижней панели «Настройки», когда она перенесена наверх (см. «Кнопки настроек вверху» в настройках)
         btnApps.title = L.t("Все приложения");
         btnApps.setOnClickListener(v -> onPanelTile(0));
@@ -770,16 +811,20 @@ public class MainActivity extends Activity {
         btnLauncher.setOnClickListener(v -> onPanelTile(2));
         btnSearch.title = L.t("Поиск");
         btnSearch.setOnClickListener(v -> onSearchClick(false));
-        btnSearch.setOnLongClickListener(v -> { onSearchClick(true); return true; });
         btnSource.title = L.t("Источник сигнала");
         btnSource.setOnClickListener(v -> pickSource());
         btnVpn.setOnClickListener(v -> onVpnClick());
-        btnVpn.setOnLongClickListener(v -> { pickVpnClient(); return true; });
         btnGear.title = L.t("Настройки системы");
         btnNet.setOnClickListener(v -> { if (!kidBlocked()) UI.action(this, Settings.ACTION_WIFI_SETTINGS); });
-        btnNet.setOnLongClickListener(v -> { if (!kidBlocked()) UI.action(this, Settings.ACTION_WIRELESS_SETTINGS); return true; });
         btnGear.setOnClickListener(v -> { if (!kidBlocked()) UI.actionFresh(this, Settings.ACTION_SETTINGS); });
         btnVpn.iconColor = 0x66FFFFFF;
+        String[] flags = {"showSearch", "srcHide", "showVpn", "showBluetooth", "showNet", "showAppsBtn", null, "showGear"};
+        GlassView[] defaults = buttonDefaults(true);
+        for (int i = 0; i < defaults.length; i++) {
+            GlassView g = defaults[i];
+            g.setTag(flags[i]);
+            g.setOnLongClickListener(v -> { buttonMenu(g); return true; });
+        }
 
         layoutTop();
 
@@ -924,36 +969,42 @@ public class MainActivity extends Activity {
         boolean src = showSource();
         boolean srch = prefs.showSearchBtn();
         show(btnSearch, srch);
-        if (srch) bs.add(btnSearch);
         btnSource.setVisibility(src ? View.VISIBLE : View.GONE);
         btnSource.setFocusable(src);
-        if (src) bs.add(btnSource);
         boolean pt = prefs.panelTop();
         boolean sv2 = prefs.showVpnBtn(), sn = prefs.showNetBtn(), sg = prefs.showGearBtn();
         show(btnVpn, sv2); show(btnNet, sn); show(btnGear, sg);
         boolean pa = pt && prefs.showAppsBtn();
         show(btnApps, pa); show(btnLauncher, pt);
-        if (sv2) bs.add(btnVpn);
-        if (sn) bs.add(btnNet);        
-        if (pa) bs.add(btnApps);
-        if (pt) bs.add(btnLauncher);
-        if (sg) bs.add(btnGear);
+        show(btnBluetooth, prefs.showBluetoothBtn());
+        for (GlassView g : buttons(true)) if (g.getVisibility() == View.VISIBLE) bs.add(g);
         topLast = bs.isEmpty() ? null : bs.get(bs.size() - 1);
         capsule.setVisibility(bs.isEmpty() ? View.GONE : View.VISIBLE);
-        float pad = 0;      // края капсулы совпадают с краями белого кружка
-        // кольцо лупы смещено вверх и влево, у середины значков остаётся только пустота, и просвет до соседа выглядит шире
-        // остальных — поэтому ячейка поиска придвинута к соседней (капсула на столько же короче слева)
-        float tuck = srch && bs.size() > 1 ? 8 * s : 0;
-        float cw = bs.size() * ph + 2 * pad - tuck;
+        float[] widths = new float[bs.size()];
+        float cw = ph;
+        for (int i = 0; i < bs.size(); i++) {
+            GlassView g = bs.get(i); float[] edge = Icons.edges(g.icon);
+            widths[i] = (edge[1] - edge[0]) * ph * 0.3f;
+            float shift = -(edge[0] + edge[1]) * ph * 0.15f;
+            if (g.iconShift != shift) { g.iconShift = shift; g.invalidate(); }
+            if (i > 0) cw += (widths[i - 1] + widths[i]) / 2 + 33 * s;
+        }
         float x0 = clockLeft - 34 * s - cw;
+        float edgePad = UI.tvos ? 4 * s : 0;
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) capsule.getLayoutParams();
-        lp.width = Math.round(cw);
-        lp.leftMargin = Math.round(x0);
+        lp.width = Math.round(cw + 2 * edgePad);
+        lp.leftMargin = Math.round(x0 - edgePad);
         lp.topMargin = Math.round(topY);
         capsule.setLayoutParams(lp);
-        slots.put(capsule, new RectF(x0, topY, x0 + cw, topY + ph));
-        for (int i = 0; i < bs.size(); i++) moveTo(bs.get(i), x0 + pad + i * ph - (i > 0 ? tuck : 0), topY);
+        slots.put(capsule, new RectF(x0 - edgePad, topY, x0 + cw + edgePad, topY + ph));
+        float x = x0;
+        for (int i = 0; i < bs.size(); i++) {
+            if (i > 0) x += (widths[i - 1] + widths[i]) / 2 + 33 * s;
+            moveTo(bs.get(i), x, topY);
+        }
         fitWeather();       // капсула могла сдвинуться — от неё зависит предел ширины виджета погоды
+        View focus = getCurrentFocus();
+        if (focus instanceof GlassView && focus.getParent() == root) moveHighlight(focus);
     }
 
     private void buildTexts() {
@@ -984,6 +1035,7 @@ public class MainActivity extends Activity {
             placeC(g, mx + i * (324 * s), 550 * s, 300 * s, 104 * s);
             g.setOnClickListener(v -> onPanelTile(idx));
             setTiles[i] = g;
+            g.setOnLongClickListener(v -> { startButtonMove(g); return true; });
         }
     }
 
@@ -1097,7 +1149,8 @@ public class MainActivity extends Activity {
             }
             float panelY = panelEnd + below, hdrY = panelY - 46 * s;
             moveTo(setHdr, labelX(buttonsX, (2 * 324 + 300) * s), hdrY);
-            for (int i = 0; i < SET_COUNT; i++) moveTo(setTiles[i], buttonsX + i * (324 * s), panelY);
+            List<GlassView> ordered = buttons(false);
+            for (int i = 0; i < SET_COUNT; i++) moveTo(ordered.get(i), buttonsX + i * (324 * s), panelY);
             contentH = (int) (panelY + panelH + BOTTOM_PAD * s);
             if (mode == 2 && winH - vy - contentH > 0) pinWant = winH - vy - contentH;       // «снизу»: весь блок прижат к низу
         }
@@ -1119,8 +1172,8 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------ настройки / данные
     private String sigOf() {
         return prefs.hidden().toString() + prefs.order() + prefs.theme() + prefs.showDate()
-                + prefs.cols() + prefs.bgMode() + prefs.showSourceBtn() + prefs.showSearchBtn() + prefs.showVpnBtn() + prefs.showNetBtn() + prefs.showGearBtn() + prefs.showWeather() + prefs.panelTop()
-                + prefs.showTitle() + prefs.showHdrs() + prefs.clock12() + prefs.tileSize() + prefs.gridPin() + prefs.gridAlign() + prefs.glow() + prefs.readableText() + prefs.labelPos() + prefs.noPanel() + prefs.anim() + prefs.lightMode() + prefs.showAppsBtn();
+                + prefs.cols() + prefs.bgMode() + prefs.showSourceBtn() + prefs.showSearchBtn() + prefs.showVpnBtn() + prefs.showNetBtn() + prefs.showBluetoothBtn() + prefs.showGearBtn() + prefs.showWeather() + prefs.panelTop()
+                + prefs.showTitle() + prefs.showHdrs() + prefs.clock12() + prefs.tileSize() + prefs.gridPin() + prefs.gridAlign() + prefs.glow() + prefs.readableText() + prefs.labelPos() + prefs.noPanel() + prefs.anim() + prefs.lightMode() + prefs.showAppsBtn() + prefs.buttonOrder(true) + prefs.buttonOrder(false);
     }
 
     /**
@@ -1267,11 +1320,14 @@ public class MainActivity extends Activity {
 
     private String namesBuilt;      // пользовательские имена, с которыми загружен список приложений
 
+    private int appsLoad;
     private void loadApps() {
+        final int generation = ++appsLoad;
         namesBuilt = prefs.appNamesRaw();
         Weather.IO.execute(() -> {
             final List<AppRepo.AppItem> l = AppRepo.loadAll(this);
             runOnUiThread(() -> {
+                if (generation != appsLoad) return;
                 all = l;
                 if (deletePkg != null) {
                     boolean gone = System.currentTimeMillis() - deleteAt < 120000;
@@ -1374,7 +1430,65 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------ перемещение приложений
-    private static final int MOVE_ACCENT = 0xFF6EC1FF;
+    private static final int MOVE_ACCENT = 0xFFFFC53D;
+
+    private GlassView[] buttonDefaults(boolean top) {
+        return top ? new GlassView[]{btnSearch, btnSource, btnVpn, btnBluetooth, btnNet, btnApps, btnLauncher, btnGear} : setTiles;
+    }
+
+    private List<GlassView> buttons(boolean top) {
+        if (movingButtons != null && movingTop == top) return new ArrayList<>(movingButtons);
+        GlassView[] defaults = buttonDefaults(top);
+        List<GlassView> ordered = new ArrayList<>();
+        for (String id : prefs.buttonOrder(top)) try {
+            int i = Integer.parseInt(id);
+            if (i >= 0 && i < defaults.length && !ordered.contains(defaults[i])) ordered.add(defaults[i]);
+        } catch (NumberFormatException ignored) {}
+        for (GlassView g : defaults) if (!ordered.contains(g)) ordered.add(g);
+        return ordered;
+    }
+
+    private boolean barButton(View v) { return v != null && (buttons(true).contains(v) || buttons(false).contains(v)); }
+
+    private void buttonMenu(GlassView g) {
+        if (kidBlocked()) return;
+        boolean provider = g == btnVpn || g == btnSearch;
+        String[] items = g == btnLauncher ? new String[]{L.t("Переместить")} : provider ? new String[]{L.t("Переместить"), L.t("Скрыть"),
+                L.t(g == btnVpn ? "Сменить VPN-клиент" : "Сменить провайдера поиска")}
+                : new String[]{L.t("Переместить"), L.t("Скрыть")};
+        show(GlassDialog.menu(this, g.title, items, i -> {
+            if (i == 0) startButtonMove(g);
+            else if (i == 1) hideButton(g);
+            else if (g == btnVpn) pickVpnClient(false);
+            else onSearchClick(true);
+        }));
+    }
+
+    private void hideButton(GlassView g) {
+        if (g == btnLauncher) return;
+        List<GlassView> row = buttons(true); row.removeIf(v -> v.getVisibility() != View.VISIBLE);
+        int at = row.indexOf(g);
+        prefs.raw().edit().putBoolean((String) g.getTag(), g == btnSource).apply();
+        layoutTop();
+        row.remove(g);
+        View next = !row.isEmpty() ? row.get(Math.max(0, Math.min(at, row.size() - 1)))
+                : weatherPill.isShown() ? weatherPill : !tiles.isEmpty() ? tiles.get(0) : null;
+        if (next != null) { next.requestFocus(); onFocused(next); }
+        sig = sigOf();
+    }
+
+    private void startButtonMove(GlassView g) {
+        if (moving || kidBlocked()) return;
+        cancelOk();
+        movingTop = g.getParent() == root;
+        movingButtons = buttons(movingTop);
+        movingButton = g; moving = true;
+        g.setSelected(true); g.solidFocus = false; g.invalidate();
+        hlTopR.tint = hlGridR.tint = 0xFFFFD27A;
+        liquid.setAccent(MOVE_ACCENT);
+        fadeNotice(); moveHighlight(g);
+        setShelf(L.t("Перемещение: ") + g.title);
+    }
 
     private void startMove(AppTile t) {
         moving = true;
@@ -1392,27 +1506,65 @@ public class MainActivity extends Activity {
 
     private void endMove() {
         moving = false;
+        cancelOk();
         fadeNotice();
+        if (movingButton != null) {
+            List<String> ids = new ArrayList<>();
+            GlassView[] defaults = buttonDefaults(movingTop);
+            for (GlassView g : movingButtons) for (int i = 0; i < defaults.length; i++)
+                if (defaults[i] == g) ids.add(Integer.toString(i));
+            prefs.setButtonOrder(movingTop, ids);
+            movingButton.setSelected(false); movingButton.solidFocus = true; movingButton.invalidate();
+            movingButton = null; movingButtons = null;
+        }
         if (movingTile != null) {
             movingTile.focusScale = 1.08f;
             movingTile.applyFocusScale();
         }
-        hlGrid.tint = 0xFFFFFFFF; hlGridR.tint = 0xFFFFFFFF;
+        for (HighlightView hv : hls()) hv.tint = 0xFFFFFFFF;
         liquid.setAccent(0);
-        AppRepo.saveOrder(prefs, visible);
+        if (movingTile != null) AppRepo.saveOrder(prefs, visible);
         sig = sigOf();
         movingTile = null;
         View f = getCurrentFocus();
         if (f != null) onFocused(f);
     }
 
-    private boolean userMoved, longFired, swallowUp;
+    private boolean userMoved, longFired, swallowUp, okDown;
     private static boolean kcNotBack(KeyEvent e) { return e.getKeyCode() != KeyEvent.KEYCODE_BACK; }
     private Runnable longRun;
 
+    private void cancelOk() {
+        okDown = false;
+        longFired = false;
+        if (longRun != null) h.removeCallbacks(longRun);
+    }
+
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (!hasFocus) cancelOk();
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (bluetooth == null) return;
+        if (code == 85) updateBluetooth();
+        if (code == 85) bluetooth.openPanel();
+        if (code == 86) bluetooth.searchResult();
+    }
+
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        if (bluetooth != null && bluetooth.panelShown()) {
+            if (e.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+                if (e.getAction() == KeyEvent.ACTION_UP) bluetooth.back();
+                return true;
+            }
+            return super.dispatchKeyEvent(e);
+        }
         Wake.cancelHomeReturn();     // взяли пульт — сами решают, что на экране. Любое событие: первое нажатие после загрузки может прийти только отпусканием
         int code = e.getKeyCode();      // пока экран пуст, стрелки и ОК ни на что не действуют
+        if (e.getAction() == KeyEvent.ACTION_UP && code == moveExitKey) { moveExitKey = 0; swallowUp = false; cancelOk(); return true; }
+        if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) moveExitKey = 0;
         if (!ready && (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN || code == KeyEvent.KEYCODE_DPAD_LEFT
                 || code == KeyEvent.KEYCODE_DPAD_RIGHT || code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER)) return true;
         if (e.getAction() == KeyEvent.ACTION_DOWN) userMoved = true;
@@ -1422,6 +1574,15 @@ public class MainActivity extends Activity {
         // Свой разбор «короткое / долгое нажатие ОК» на плитках: не зависит от того, как пульт шлёт повтор клавиши
         View fv = getCurrentFocus();
         int kc = e.getKeyCode();
+        if (!moving && e.getAction() == KeyEvent.ACTION_DOWN
+                && (kc == KeyEvent.KEYCODE_DPAD_LEFT || kc == KeyEvent.KEYCODE_DPAD_RIGHT) && (barButton(fv) || fv == weatherPill)) {
+            List<GlassView> row = buttons(fv.getParent() == root);
+            row.removeIf(g -> g.getVisibility() != View.VISIBLE);
+            int i = row.indexOf(fv), next = i + (kc == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1);
+            if (next >= 0 && next < row.size()) row.get(next).requestFocus();
+            else if (i == 0 && fv.getParent() == root && next < 0 && weatherPill.isShown()) weatherPill.requestFocus();
+            return true;
+        }
         // из верхнего ряда в сторону «в никуда» выбор не уходит: на список приложений — только кнопкой «Вниз»
         if (!moving && ((fv == topLast && kc == KeyEvent.KEYCODE_DPAD_RIGHT) || (fv == weatherPill && kc == KeyEvent.KEYCODE_DPAD_LEFT))) return true;
         // переход через край ряда (по вертикали выбор ходит как обычно): включено «Циклический переход» — по кругу внутри ряда,
@@ -1435,27 +1596,29 @@ public class MainActivity extends Activity {
             if (to >= 0 && to != i) { tiles.get(to).requestFocus(); return true; }
             if (to < 0 && !cyc && (kc == KeyEvent.KEYCODE_DPAD_LEFT && i == 0)) return true;      // с первой плитки влево — остаёмся на ней
         }
-        if (!moving && fv instanceof AppTile) {
-            final AppTile ft = (AppTile) fv;
-            if (kc == KeyEvent.KEYCODE_MENU) {
-                if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) appMenu(ft);
+        if (!moving && (fv instanceof AppTile || barButton(fv))) {
+            final GlassView ft = (GlassView) fv;
+            if (kc == KeyEvent.KEYCODE_MENU && ft instanceof AppTile) {
+                if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) appMenu((AppTile) ft);
                 return true;
             }
             if (kc == KeyEvent.KEYCODE_DPAD_CENTER || kc == KeyEvent.KEYCODE_ENTER || kc == KeyEvent.KEYCODE_NUMPAD_ENTER) {
                 if (e.getAction() == KeyEvent.ACTION_DOWN) {
                     if (e.getRepeatCount() == 0) {
+                        okDown = true;
                         longFired = false;
                         if (longRun != null) h.removeCallbacks(longRun);
-                        longRun = () -> { longFired = true; appMenu(ft); };
+                        longRun = () -> { if (ft.hasFocus()) { longFired = true; ft.performLongClick(); } };
                         h.postDelayed(longRun, 450);
-                    } else if (!longFired) {            // клавиша удерживается и шлёт повторы — это тоже долгое нажатие
+                    } else if (okDown && !longFired) {            // повтор только своего нажатия
                         if (longRun != null) h.removeCallbacks(longRun);
                         longFired = true;
-                        appMenu(ft);
+                        ft.performLongClick();
                     }
                 } else if (e.getAction() == KeyEvent.ACTION_UP) {
                     if (longRun != null) h.removeCallbacks(longRun);
-                    if (!longFired && !swallowUp) launch(ft.item);   // отпускание ОК после подтверждения перестановки — не запуск
+                    if (okDown && !longFired && !swallowUp && !e.isCanceled()) ft.performClick();
+                    okDown = false;   // отпускание после заставки без нажатия в лаунчере — не запуск
                     longFired = false;
                     swallowUp = false;
                 }
@@ -1463,6 +1626,22 @@ public class MainActivity extends Activity {
             }
         }
         if (moving) {
+            if (movingButton != null) {
+                if (e.getAction() == KeyEvent.ACTION_DOWN) {
+                    if (kc == KeyEvent.KEYCODE_DPAD_CENTER || kc == KeyEvent.KEYCODE_ENTER || kc == KeyEvent.KEYCODE_NUMPAD_ENTER || kc == KeyEvent.KEYCODE_BACK) {
+                        if (e.getRepeatCount() == 0) { moveExitKey = kc; endMove(); }
+                    } else if (kc == KeyEvent.KEYCODE_DPAD_LEFT || kc == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                        int i = movingButtons.indexOf(movingButton), step = kc == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1, to = i + step;
+                        while (to >= 0 && to < movingButtons.size() && movingButtons.get(to).getVisibility() != View.VISIBLE) to += step;
+                        if (to >= 0 && to < movingButtons.size()) {
+                            movingButtons.set(i, movingButtons.get(to)); movingButtons.set(to, movingButton);
+                            if (movingTop) layoutTop(); else layoutContent();
+                            moveHighlight(movingButton); ensureVisible(movingButton);
+                        }
+                    }
+                }
+                return true;
+            }
             if (e.getAction() == KeyEvent.ACTION_DOWN) {
                 int i = tiles.indexOf(movingTile), ni = i;
                 switch (e.getKeyCode()) {
@@ -1473,7 +1652,7 @@ public class MainActivity extends Activity {
                     case KeyEvent.KEYCODE_DPAD_CENTER:
                     case KeyEvent.KEYCODE_ENTER:
                     case KeyEvent.KEYCODE_BACK:
-                        if (e.getRepeatCount() == 0) { endMove(); swallowUp = kcNotBack(e); }
+                        if (e.getRepeatCount() == 0) { moveExitKey = kc; endMove(); swallowUp = kcNotBack(e); }
                         return true;
                     default: return super.dispatchKeyEvent(e);
                 }
@@ -1509,6 +1688,7 @@ public class MainActivity extends Activity {
             for (HighlightView hv : hls()) hv.hide();
             return;
         }
+        if (v instanceof GlassView) r.offset(((GlassView) v).focusOffset(), 0);
         boolean inGrid = v.getParent() == content;
         boolean pill = v instanceof GlassView && ((GlassView) v).solidFocus;
         // таблетка (кнопки, панель) лежит под самой кнопкой, а кольцо плитки — поверх неё, чтобы закрыть сглаженный край плитки
@@ -1560,6 +1740,8 @@ public class MainActivity extends Activity {
         }
     }
 
+    void hideHomeHighlight() { for (HighlightView hv : hls()) hv.hide(); }
+
     private void setShelf(String title) {
         if (!title.contentEquals(shelfTitle.getText())) {
             shelfTitle.setText(title);
@@ -1605,10 +1787,21 @@ public class MainActivity extends Activity {
 
     private final Runnable netPoll = new Runnable() {
         @Override public void run() {
+            updateBluetooth();
             updateNet();
             h.postDelayed(this, fastPolls-- > 0 ? 1500 : 4000);
         }
     };
+
+    private void updateBluetooth() {
+        if (bluetooth == null || !prefs.showBluetoothBtn()) return;
+        applyBluetoothIcon(bluetooth.connected());
+    }
+
+    private void applyBluetoothIcon(boolean connected) {
+        int icon = connected ? Icons.BLUETOOTH_CONNECTED : Icons.BLUETOOTH;
+        if (btnBluetooth.icon != icon) { btnBluetooth.icon = icon; btnBluetooth.invalidate(); layoutTop(); }
+    }
 
     /** Запасной признак VPN: поднятый туннельный интерфейс (tun/ppp/wg/tap). */
     private static boolean tunnelUp() {
@@ -1707,7 +1900,7 @@ public class MainActivity extends Activity {
         if (ch != null) { SearchHelper.launch(this, ch); return; }
         show(GlassDialog.menu(this, L.t("Приложение для поиска"), SearchHelper.names(ps), ps.indexOf(SearchHelper.chosen(prefs, ps)), i -> {
             prefs.setSearchApp(ps.get(i).key());
-            SearchHelper.launch(this, ps.get(i));
+            if (!forcePick) SearchHelper.launch(this, ps.get(i));
         }));
     }
 
@@ -1718,13 +1911,13 @@ public class MainActivity extends Activity {
         if (!pkg.isEmpty()) {
             try { getPackageManager().getPackageInfo(pkg, 0); installed = true; } catch (Throwable ignored) {}
         }
-        if (!installed) { pickVpnClient(); return; }
+        if (!installed) { pickVpnClient(true); return; }
         VpnControl.toggle(this, pkg, !vpn);
         startNetPoll();
     }
 
     /** Выбор клиента VPN прямо с главного экрана (долгое нажатие на ключ) — то же, что в настройках лаунчера. */
-    private void pickVpnClient() {
+    private void pickVpnClient(boolean connect) {
         final List<AppRepo.AppItem> cl = VpnControl.clients(this, all);
         if (cl.isEmpty()) {
             android.widget.Toast.makeText(this, L.t("VPN-клиенты не найдены. Установите приложение и выберите его в настройках лаунчера"), android.widget.Toast.LENGTH_LONG).show();
@@ -1738,7 +1931,7 @@ public class MainActivity extends Activity {
         }
         show(GlassDialog.menu(this, L.t("Клиент для VPN"), names, cur, i -> {
             prefs.setVpnPkg(cl.get(i).pkg);
-            VpnControl.toggle(this, cl.get(i).pkg, !vpn);
+            if (connect) VpnControl.toggle(this, cl.get(i).pkg, !vpn);
         }));
     }
 
@@ -1820,21 +2013,24 @@ public class MainActivity extends Activity {
         });
     }
 
-    private String weatherSub(Weather.Pt p) {
-        String sb = wd.city == null ? "" : wd.city;
-        if (p.feel != null) sb += (sb.isEmpty() ? "" : " · ") + L.t("ощущается как ") + Weather.temp(p.feel);
-        return sb;
+    private String weatherHeading(Weather.Pt p) {
+        String status = p.desc == null ? "" : p.desc;
+        if (p.feel == null) return status;
+        return L.t("Ощущается как") + " " + Weather.tempNumber(p.feel) + (status.isEmpty() ? "" : " · " + status);
+    }
+
+    private String weatherCity() {
+        return wd.city == null ? "" : wd.city;
     }
 
     // Ширина виджета погоды по содержимому, крупнее значок и температура, текст по центру видимых букв.
     // Идея и расчёты — abekert, Pull Request «Fit the weather widget to its content».
     private static final float WEATHER_TEMP_SIZE = 0.67f;
-    private static final float WEATHER_CONDITION_SIZE = 0.295f;
-    private static final float WEATHER_DETAIL_SIZE = 0.25f;
-    private static final float WEATHER_RIGHT_PADDING = 0.38f;
+    private static final float WEATHER_TEXT_SIZE = 0.28f;
+    private static final float WEATHER_RIGHT_PADDING = 0.50f; // ещё около10px при1920x1080, независимо от шрифта
     private final android.graphics.Rect weatherTextBounds = new android.graphics.Rect();
 
-    /** Виджет погоды занимает столько ширины, сколько нужно тексту; длинный текст обрезается у прежнего предела или у капсулы с кнопками. */
+    /** Виджет растёт вправо по содержимому до капсулы (или часов), сохраняя между ними просвет. */
     private void fitWeather() {
         if (weatherPill == null || capsule == null) return;
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) weatherPill.getLayoutParams();
@@ -1850,13 +2046,13 @@ public class MainActivity extends Activity {
         } else {
             Weather.Pt p = wd.cur;
             float temp = measureWeatherText(paint, Weather.temp(p.t), height * WEATHER_TEMP_SIZE, GlassView.MED);
-            float condition = measureWeatherText(paint, p.desc == null ? "" : p.desc, height * WEATHER_CONDITION_SIZE, GlassView.REG);
-            float detail = measureWeatherText(paint, weatherSub(p), height * WEATHER_DETAIL_SIZE, GlassView.REG);
+            float condition = measureWeatherText(paint, weatherHeading(p), height * WEATHER_TEXT_SIZE, GlassView.REG);
+            float detail = measureWeatherText(paint, weatherCity(), height * WEATHER_TEXT_SIZE, GlassView.REG);
             content = height * 1.35f + temp + Math.max(condition, detail);
         }
         RectF next = slots.get(capsule.getVisibility() == View.VISIBLE ? capsule : clock);
         float available = next.left - lp.leftMargin - 24 * s;
-        int limit = Math.max(1, (int) Math.min(660 * s * Math.max(1, UI.fs), available));
+        int limit = Math.max(1, (int) available);
         int width = Math.min(limit, (int) Math.ceil(content + height * WEATHER_RIGHT_PADDING));
         if (lp.width == width) return;
         lp.width = width;
@@ -1892,10 +2088,12 @@ public class MainActivity extends Activity {
             bottom = Math.max(bottom, gap + weatherTextBounds.bottom);
         }
         float baseline = top <= bottom ? (hh - top - bottom) / 2f : hh / 2f;
+        v.centerDots = true;
         v.text(c, a, x, baseline, hh * sa, ca, 1, Paint.Align.LEFT, mw);
         v.weatherLine = true;
-        v.text(c, b, x, baseline + gap, hh * sb, cb, 1, Paint.Align.LEFT, mw);
+        v.text(c, b, x, baseline + gap + 1f, hh * sb, cb, 1, Paint.Align.LEFT, mw);
         v.weatherLine = false;
+        v.centerDots = false;
     }
 
     private void paintWeatherPill(Canvas c, GlassView v) {
@@ -1922,7 +2120,11 @@ public class MainActivity extends Activity {
         v.text(c, t, x, hh / 2f - weatherTextBounds.exactCenterY(), tempSize, main, 2, Paint.Align.LEFT, 0);
         float x2 = x + v.tp.measureText(t) + hh * 0.25f, mw = w - x2 - hh * WEATHER_RIGHT_PADDING;
         if (mw <= 0) return;
-        twoLines(c, v, x2, p.desc == null ? "" : p.desc, WEATHER_CONDITION_SIZE,
-                dark ? main : 0xF2FFFFFF, weatherSub(p), WEATHER_DETAIL_SIZE, sub, mw);
+        String heading = weatherHeading(p);
+        float textWidth = Math.max(measureWeatherText(v.tp, heading, hh * WEATHER_TEXT_SIZE, GlassView.REG),
+                measureWeatherText(v.tp, weatherCity(), hh * WEATHER_TEXT_SIZE, GlassView.REG));
+        float textSize = WEATHER_TEXT_SIZE * Math.min(1f, Math.max(0.1f, mw - 1f) / Math.max(1f, textWidth));
+        twoLines(c, v, x2, heading, textSize,
+                dark ? main : 0xF2FFFFFF, weatherCity(), textSize, sub, mw);
     }
 }

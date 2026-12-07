@@ -106,8 +106,10 @@ final class LiquidGlass extends View implements Choreographer.FrameCallback, Vie
             return;
         }
         GlassView g = (GlassView) f;
+        if (g.instantFocus) g.applyFocusScale();
         int w = g.getWidth(), h = g.getHeight();
-        float scale = g.liquidScale();
+        // Кнопки капсулы сохраняют размер кольца и при перемещении (solidFocus выключен).
+        float scale = g.floating && (g.solidFocus || g.plain) && w == h ? 0.96f : g.liquidScale();
         // размер и скругление меняются сразу, пружинит только положение
         int bw = Math.round(w * scale + 2 * inset), bh = Math.round(h * scale + 2 * inset);
         float rr = Math.min(g.radius * scale, Math.min(w, h) * scale / 2f);
@@ -120,8 +122,11 @@ final class LiquidGlass extends View implements Choreographer.FrameCallback, Vie
             invalidate();
         }
         g.getLocationInWindow(at);
-        float x = at[0] + w * g.getScaleX() / 2f, y = at[1] + h * g.getScaleY() / 2f;
-        if (!shown) {                   // первое появление — сразу на месте, только проявляется
+        float x = at[0] + (w / 2f + g.focusOffset()) * g.getScaleX(), y = at[1] + h * g.getScaleY() / 2f;
+        if (g.instantFocus) {
+            stop(); offX = offY = 0; shown = true;
+            animate().cancel(); setAlpha(1f);
+        } else if (!shown) {            // первое появление — сразу на месте, только проявляется
             stop();
             offX = offY = 0;
             shown = true;
@@ -220,7 +225,7 @@ final class LiquidGlass extends View implements Choreographer.FrameCallback, Vie
             stop();
         } else Choreographer.getInstance().postFrameCallback(this);
         if (target != null) {
-            cx = target.getWidth() * target.getScaleX() / 2f;
+            cx = (target.getWidth() / 2f + ((GlassView) target).focusOffset()) * target.getScaleX();
             target.getLocationInWindow(at);
             cx += at[0] + offX;
             cy = at[1] + target.getHeight() * target.getScaleY() / 2f + offY;

@@ -23,6 +23,34 @@ final class OutlineText extends TextView {
 
     private float fineRadius = UI.HAZE_FINE_RADIUS;
 
+    static CharSequence centerDots(String text) {
+        android.text.SpannableString result = new android.text.SpannableString(text);
+        for (int i = 0; i < text.length(); i++) if (text.charAt(i) == '·')
+            result.setSpan(new CenterDot(), i, i + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return result;
+    }
+
+    private static final class CenterDot extends android.text.style.ReplacementSpan {
+        private final android.graphics.Path path = new android.graphics.Path();
+        private final android.graphics.RectF bounds = new android.graphics.RectF();
+
+        private float middle(android.graphics.Paint p, String s) {
+            p.getTextPath(s, 0, 1, 0, 0, path);
+            path.computeBounds(bounds, true);
+            return bounds.centerY();
+        }
+
+        @Override public int getSize(android.graphics.Paint p, CharSequence text, int start, int end,
+                android.graphics.Paint.FontMetricsInt fm) {
+            return Math.round(p.measureText("·"));
+        }
+
+        @Override public void draw(android.graphics.Canvas c, CharSequence text, int start, int end,
+                float x, int top, int y, int bottom, android.graphics.Paint p) {
+            c.drawText("·", x, y + middle(p, "х") - middle(p, "·"), p);
+        }
+    }
+
     /** Надпись на экране, где обои и так затемнены и размыты: тонкой дымке хватает совсем маленького размера. */
     void tinyHaze() {
         fine = true;

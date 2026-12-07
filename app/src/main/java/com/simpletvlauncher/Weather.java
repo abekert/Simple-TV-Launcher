@@ -146,10 +146,14 @@ public final class Weather {
     public static volatile int units = 0;
 
     public static String temp(Double t) {
+        return t == null ? "–" : tempNumber(t) + (units == 1 ? "°F" : "°C");
+    }
+
+    public static String tempNumber(Double t) {
         if (t == null) return "–";
         if (units == 1) t = t * 9.0 / 5.0 + 32.0;
         long r = Math.round(t);
-        return (r > 0 ? "+" : r < 0 ? "−" : "") + Math.abs(r) + (units == 1 ? "°F" : "°C");
+        return (r > 0 ? "+" : r < 0 ? "−" : "") + Math.abs(r);
     }
 
     public static String local(Pt p, String pattern) {

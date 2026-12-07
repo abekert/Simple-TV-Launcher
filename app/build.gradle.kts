@@ -1,4 +1,4 @@
-﻿import java.util.Properties
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -19,8 +19,8 @@ android {
         applicationId = "com.simpletvlauncher"
         minSdk = 24
         targetSdk = 34
-        versionCode = 18
-        versionName = "1.8.3"
+        versionCode = 31
+        versionName = "1.9"
     }
 
     signingConfigs {

@@ -7,12 +7,19 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Язык интерфейса. Исходные тексты в коде — русские; для английского и украинского каждая фраза ищется в словаре (LDict, LDictUk).
- * Новая фраза: пишем по-русски, оборачиваем в L.t("…") и добавляем переводы в словари.
+ * Язык интерфейса. Исходные тексты в коде — русские; для английского и украинского каждая фраза ищется в общей таблице assets/translations.json.
+ * Новая фраза: пишем по-русски, оборачиваем в L.t("…") и добавляем строку [русский, английский, украинский] в translations.json.
  * Язык выбирается автоматически по системе (русский, украинский, любой другой — английский) или вручную в настройках.
  */
 public final class L {
     private L() {}
+    private static Context app;
+    static void fill(Map<String,String> m, int language) {
+        try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(app.getAssets().open("translations.json"), java.nio.charset.StandardCharsets.UTF_8))) {
+            org.json.JSONArray rows = new org.json.JSONArray(reader.readLine());
+            for (int i=0; i<rows.length(); i++) { org.json.JSONArray row=rows.getJSONArray(i); m.put(row.getString(0),row.getString(language)); }
+        } catch (Exception ignored) {}
+    }
 
     /** Текущий язык: "ru", "en" или "uk". */
     public static volatile String code = "ru";
@@ -24,6 +31,7 @@ public final class L {
 
     /** Определяет язык по настройке лаунчера и системе. */
     public static void init(Context c) {
+        app = c.getApplicationContext();
         String pref = new Prefs(c).lang();
         String nc;
         if ("ru".equals(pref) || "en".equals(pref) || "uk".equals(pref)) nc = pref;

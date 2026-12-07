@@ -11,9 +11,9 @@ import android.view.View;
 /** Snapshot of the activity under a dialog, blurred on two levels (panel: soft, buttons: stronger). */
 final class Backdrop {
     private Backdrop() {}
-    static Bitmap soft, hard;
-    static View decor;
-    static int dw, dh;
+    Bitmap soft, hard;
+    View decor;
+    int dw, dh;
     /** Идёт снимок окна: фон-видео рисует вместо себя свой кадр (TextureView в снимок не попадает). */
     static boolean capturing;
     private static final Paint BP = new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -59,11 +59,17 @@ final class Backdrop {
     static synchronized boolean hasStill(String key) { return key.equals(stillKey) && stillSoft != null; }
 
     /** Подложка взята из готового кадра видео: тёмной вуали под стеклом нужно меньше, иначе меню выглядят непрозрачными. */
-    private static boolean fromStill;
+    private boolean fromStill;
 
-    static int shade() { return fromStill ? 0x32000000 : 0x73000000; }
+    int shade() { return fromStill ? 0x32000000 : 0x73000000; }
 
-    static void capture(Activity a) {
+    static Backdrop capture(Activity a) {
+        Backdrop b = new Backdrop();
+        b.captureFrom(a);
+        return b;
+    }
+
+    private void captureFrom(Activity a) {
         soft = null; hard = null; decor = null; fromStill = false;
         try {
             View d = a.getWindow().getDecorView();
@@ -106,14 +112,15 @@ final class Backdrop {
         new Canvas(out).drawBitmap(src, 0, 0, p);
         return out;
     }
-    static void clear() { soft = null; hard = null; decor = null; }
+    boolean has() { return soft != null && decor != null; }
 
-    static boolean has() { return soft != null && decor != null; }
-
-    static void draw(View v, Canvas c, float w, float h, float radius, boolean strong) {
+    void draw(View v, Canvas c, float w, float h, float radius, boolean strong) {
         Bitmap bm = strong ? hard : soft;
         if (bm == null || decor == null) return;
-        v.getLocationOnScreen(A);
+        View parent = (View) v.getParent();
+        parent.getLocationOnScreen(A);
+        A[0] += v.getLeft() + Math.round(v.getTranslationX()) - parent.getScrollX();
+        A[1] += v.getTop() + Math.round(v.getTranslationY()) - parent.getScrollY();
         decor.getLocationOnScreen(B);
         R.set(0, 0, w, h);
         PATH.reset();

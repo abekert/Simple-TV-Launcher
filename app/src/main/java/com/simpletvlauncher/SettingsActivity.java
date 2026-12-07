@@ -152,15 +152,22 @@ public class SettingsActivity extends Activity {
         toggle(L.t("Кнопка поиска"), prefs::showSearchBtn, prefs::setShowSearchBtn);
         toggle(L.t("Кнопка выбора источника сигнала"), prefs::showSourceBtn, prefs::setShowSourceBtn);
         toggle(L.t("Значок VPN"), prefs::showVpnBtn, prefs::setShowVpnBtn);
+        toggle(L.t("Значок Bluetooth"), prefs::showBluetoothBtn, prefs::setShowBluetoothBtn);
         toggle(L.t("Значок сети"), prefs::showNetBtn, prefs::setShowNetBtn);
         toggle(L.t("Шестерня системных настроек"), prefs::showGearBtn, prefs::setShowGearBtn);
+        row(L.t("Восстановить порядок значков в капсуле"), () -> "", () -> {
+            prefs.setButtonOrder(true, new ArrayList<>());
+            toast(L.t("Готово"));
+        });
         divider();
         topRow = row(L.t("Кнопки настроек в капсуле вместо нижней панели"), () -> prefs.panelTop() ? L.t("Вкл") : L.t("Выкл"), () -> {
             prefs.setPanelTop(!prefs.panelTop());
             build();            // строка про кнопку «Все приложения» есть только с кнопками в капсуле
             topRow.requestFocus();
         });
-        if (prefs.panelTop()) toggle(L.t("Кнопка «Все приложения»"), prefs::showAppsBtn, prefs::setShowAppsBtn);
+        if (prefs.panelTop()) {
+            toggle(L.t("Кнопка «Все приложения»"), prefs::showAppsBtn, prefs::setShowAppsBtn);
+        }
     }
 
     private void buildApps() {
@@ -168,7 +175,7 @@ public class SettingsActivity extends Activity {
         row(L.t("Приложение для поиска"), () -> searchLabel(), this::askSearch);
         divider();
         row(L.t("Скрыть сразу несколько приложений с главного экрана"), () -> String.valueOf(prefs.hidden().size()), () -> startActivity(new Intent(this, ManageActivity.class).putExtra("hide", true)));
-        row(L.t("Добавить сразу несколько приложений в избранное (в меню «Все приложения»)"), () -> String.valueOf(prefs.favs().size()), () -> startActivity(new Intent(this, ManageActivity.class).putExtra("fav", true)));
+        row(L.t("Поднять сразу несколько приложений вверх списка (в меню «Все приложения»)"), () -> String.valueOf(prefs.favs().size()), () -> startActivity(new Intent(this, ManageActivity.class).putExtra("fav", true)));
         toggle(L.t("Открывать приложения сразу вместо отображения контекстного меню (в меню «Все приложения»)"), prefs::oneTap, prefs::setOneTap);
         divider();
         row(L.t("Показать все скрытые приложения"), () -> prefs.hidden().size() + L.t(" скрыто"), this::askShowAll);
@@ -820,8 +827,15 @@ public class SettingsActivity extends Activity {
     }
 
     private void askColor() {
-        GlassDialog.menu(this, L.t("Цвет градиента"), Prefs.tr(Prefs.THEME_NAMES), Prefs.THEME_COLORS, prefs.theme(), i -> {
-            prefs.setTheme(i);
+        // Меняем только порядок показа: сохранённые индексы тем и резервные копии остаются совместимыми.
+        int count = Prefs.THEME_NAMES.length;
+        String[] names = new String[count]; int[] colors = new int[count];
+        for (int i = 0; i < count; i++) {
+            int theme = (i + count - 1) % count;
+            names[i] = L.t(Prefs.THEME_NAMES[theme]); colors[i] = Prefs.THEME_COLORS[theme];
+        }
+        GlassDialog.menu(this, L.t("Цвет градиента"), names, colors, (prefs.theme() + 1) % count, i -> {
+            prefs.setTheme((i + count - 1) % count);
             bgView.setAccent(prefs.settingsAccent());
             refresh();
         }).show();
@@ -836,14 +850,14 @@ public class SettingsActivity extends Activity {
     // ------------------------------------------------------------ язык
     private String langLabel() {
         String l = prefs.lang();
-        if ("ru".equals(l)) return L.t("Русский");
+        if ("ru".equals(l)) return "Русский";
         if ("en".equals(l)) return "English";
         if ("uk".equals(l)) return "Українська";
-        return L.t("Авто") + " (" + (L.en() ? "English" : L.uk() ? "Українська" : L.t("Русский")) + ")";
+        return L.t("Авто") + " (" + (L.en() ? "English" : L.uk() ? "Українська" : "Русский") + ")";
     }
 
     private void askLang() {
-        String[] names = {L.t("Авто (по системе)"), L.t("Русский"), "English", "Українська"};
+        String[] names = {L.t("Авто (по системе)"), "Русский", "English", "Українська"};
         final String[] codes = {"auto", "ru", "en", "uk"};
         int cur = Math.max(0, java.util.Arrays.asList(codes).indexOf(prefs.lang()));
         GlassDialog.menu(this, L.t("Язык приложения"), names, cur, i -> {

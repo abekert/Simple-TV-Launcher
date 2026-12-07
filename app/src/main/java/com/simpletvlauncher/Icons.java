@@ -10,12 +10,31 @@ public final class Icons {
     public static final int GEAR = 1, WIFI = 2, ETH = 3, GRID = 5, LIST = 6, TUNE = 7,
             ETH_NOINET = 30, WIFI_OFF = 8, REFRESH = 10, IMAGE = 14, INPUT = 15, VPN = 16, SEARCH = 17, LOCK = 18,
             SRC_HDMI = 20, SRC_DP = 21, SRC_AV = 22, SRC_SVIDEO = 23, SRC_COMPONENT = 24,
-            SRC_VGA = 25, SRC_DVI = 26, SRC_SCART = 27, SRC_TUNER = 28, EYE = 31;
+            SRC_VGA = 25, SRC_DVI = 26, SRC_SCART = 27, SRC_TUNER = 28, EYE = 31, BLUETOOTH = 32, BLUETOOTH_CONNECTED = 33,
+            BT_HEADPHONES = 34, BT_SPEAKER = 35, BT_GAMEPAD = 36, BT_REMOTE = 37,
+            BT_KEYBOARD = 38, BT_MOUSE = 39;
 
     private Icons() {}
 
+    private static final android.util.SparseArray<float[]> EDGES = new android.util.SparseArray<>();
+    /** Visible ink, without the contrast halo; measured once per icon, independent of neighbours. */
+    static float[] edges(int type) {
+        float[] e = EDGES.get(type);
+        if (e != null) return e;
+        android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(192, 192, android.graphics.Bitmap.Config.ARGB_8888);
+        shape(new Canvas(b), type, 96, 96, 64, new Paint(Paint.ANTI_ALIAS_FLAG), 0xFFFFFFFF);
+        int[] pixels = new int[192 * 192]; b.getPixels(pixels, 0, 192, 0, 0, 192, 192);
+        int lo = 192, hi = 0;
+        for (int i = 0; i < pixels.length; i++) if ((pixels[i] >>> 24) >= 128) {
+            lo = Math.min(lo, i % 192); hi = Math.max(hi, i % 192 + 1);
+        }
+        b.recycle();
+        e = new float[]{(lo - 96) / 64f, (hi - 96) / 64f};
+        EDGES.put(type, e); return e;
+    }
+
     static android.graphics.Bitmap ethBmp, srcBmp, refreshBmp, vpnBmp, gearBmp;
-    private static float vpnShift = Float.NaN;     // на сколько ширины значка непрозрачная часть смещена от центра картинки
+    private static float vpnShift = Float.NaN, ethShift = Float.NaN; // центр видимого рисунка без прозрачных полей
 
     private static float shiftOf(android.graphics.Bitmap b) {
         int w = b.getWidth(), h = b.getHeight(), lo = w, hi = -1;
@@ -198,6 +217,66 @@ public final class Icons {
     }
     private static final RectF RF = new RectF();
     private static final Path PATH = new Path();
+    private static final android.util.SparseArray<android.graphics.Bitmap> ACCESSORIES = new android.util.SparseArray<>();
+
+    /** Вектор остаётся в коде; усреднение уменьшенного рисунка сглаживает тонкие линии и круглые кнопки. */
+    private static void accessoryBitmap(Canvas c, int type, float x, float y, float r, Paint p, int color) {
+        android.graphics.Bitmap b = ACCESSORIES.get(type);
+        if (b == null) {
+            b = exact(android.graphics.Bitmap.createBitmap(200, 200, android.graphics.Bitmap.Config.ARGB_8888));
+            Paint vector = new Paint(Paint.ANTI_ALIAS_FLAG);
+            vector.setColor(0xFFFFFFFF); vector.setStrokeCap(Paint.Cap.ROUND); vector.setStrokeJoin(Paint.Join.ROUND);
+            accessory(new Canvas(b), type, 100, 100, 100, vector);
+            ACCESSORIES.put(type, b);
+        }
+        drawBmp(c, b, x, y, 2*r, 2*r, p, color, false);
+    }
+
+    private static void accessory(Canvas c, int type, float x, float y, float r, Paint p) {
+        c.save(); c.translate(x, y); c.scale(r * 0.85f, r * 0.85f);
+        p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(0.13f);
+        switch (type) {
+            case BT_HEADPHONES:
+                RF.set(-0.75f,-0.85f,0.75f,0.75f); c.drawArc(RF,180,180,false,p);
+                RF.set(-0.85f,-0.05f,-0.48f,0.8f); c.drawRoundRect(RF,0.15f,0.15f,p);
+                RF.set(0.48f,-0.05f,0.85f,0.8f); c.drawRoundRect(RF,0.15f,0.15f,p); break;
+            case BT_GAMEPAD:
+                PATH.reset(); PATH.moveTo(-0.62f,-0.70f);
+                PATH.cubicTo(-0.96f,-0.70f,-1.02f,-0.05f,-1.12f,0.50f);
+                PATH.cubicTo(-1.20f,1.03f,-0.86f,1.04f,-0.57f,0.76f);
+                PATH.lineTo(-0.38f,0.65f); PATH.lineTo(0.38f,0.65f); PATH.lineTo(0.57f,0.76f);
+                PATH.cubicTo(0.86f,1.04f,1.20f,1.03f,1.12f,0.50f);
+                PATH.cubicTo(1.02f,-0.05f,0.96f,-0.70f,0.62f,-0.70f);
+                PATH.close(); c.drawPath(PATH,p);
+                c.drawLine(-0.77f,-0.24f,-0.43f,-0.24f,p); c.drawLine(-0.60f,-0.41f,-0.60f,-0.07f,p);
+                p.setStrokeWidth(0.10f);
+                c.drawCircle(-0.26f,0.28f,0.11f,p); c.drawCircle(0.26f,0.28f,0.11f,p);
+                p.setStyle(Paint.Style.FILL);
+                c.drawCircle(0.60f,-0.42f,0.075f,p); c.drawCircle(0.60f,-0.06f,0.075f,p);
+                c.drawCircle(0.42f,-0.24f,0.075f,p); c.drawCircle(0.78f,-0.24f,0.075f,p); break;
+            case BT_KEYBOARD:
+                RF.set(-1,-0.6f,1,0.6f); c.drawRoundRect(RF,0.16f,0.16f,p);
+                for(int i=0;i<5;i++) { c.drawPoint(-0.7f+i*0.35f,-0.25f,p); c.drawPoint(-0.7f+i*0.35f,0,p); }
+                c.drawLine(-0.45f,0.3f,0.45f,0.3f,p); break;
+            case BT_MOUSE:
+                RF.set(-0.52f,-0.9f,0.52f,0.9f); c.drawRoundRect(RF,0.5f,0.5f,p);
+                c.drawLine(0,-0.65f,0,-0.15f,p); break;
+            case BT_SPEAKER:
+                RF.set(-0.7f,-0.9f,0.7f,0.9f); c.drawRoundRect(RF,0.16f,0.16f,p);
+                c.drawCircle(0,0.27f,0.4f,p); c.drawCircle(0,-0.5f,0.13f,p); break;
+            case BT_REMOTE:
+                p.setStrokeWidth(0.11f);
+                RF.set(-0.47f,-1.05f,0.47f,1.05f); c.drawRoundRect(RF,0.2f,0.2f,p);
+                c.drawCircle(0,0.37f,0.28f,p);
+                p.setStyle(Paint.Style.FILL);
+                c.drawCircle(0,-0.83f,0.08f,p);
+                for(int row=0;row<3;row++) for(int col=0;col<2;col++) c.drawCircle((col*2-1)*0.22f,-0.59f+row*0.25f,0.075f,p);
+                c.drawCircle(0,0.37f,0.055f,p);
+                for(int col=0;col<2;col++) c.drawCircle((col*2-1)*0.22f,0.83f,0.075f,p);
+                break;
+        }
+        c.restore();
+    }
 
     private static void shape(Canvas c, int type, float cx, float cy, float r, Paint p, int color) {
         if (type == ETH_NOINET) {
@@ -217,6 +296,35 @@ public final class Icons {
         p.setStrokeCap(Paint.Cap.ROUND);
         p.setStrokeJoin(Paint.Join.ROUND);
         switch (type) {
+            case BT_GAMEPAD: case BT_REMOTE:
+                accessoryBitmap(c, type, cx, cy, r, p, color); break;
+            case BT_HEADPHONES: case BT_SPEAKER: case BT_KEYBOARD: case BT_MOUSE:
+                accessory(c, type, cx, cy, r, p); break;
+            case BLUETOOTH: case BLUETOOTH_CONNECTED: {
+                r *= 0.82f; // высота как у Ethernet, без изменения области фокуса
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(r * 0.19f);
+                Path b = new Path();
+                b.moveTo(cx, cy - r * 0.93f);
+                b.lineTo(cx + r * 0.56f, cy - r * 0.46f);
+                b.lineTo(cx - r * 0.56f, cy + r * 0.46f);
+                b.moveTo(cx, cy - r * 0.93f);
+                b.lineTo(cx, cy + r * 0.93f);
+                b.lineTo(cx + r * 0.56f, cy + r * 0.46f);
+                b.lineTo(cx - r * 0.56f, cy - r * 0.46f);
+                c.drawPath(b, p);
+                p.setStyle(Paint.Style.FILL);
+                if (type == BLUETOOTH_CONNECTED) {
+                    b.reset();
+                    for (int side = -1; side <= 1; side += 2) {
+                        float x = cx + side * r * 0.82f, d = r * 0.21f;
+                        b.moveTo(x, cy - d); b.lineTo(x + d, cy);
+                        b.lineTo(x, cy + d); b.lineTo(x - d, cy); b.close();
+                    }
+                    c.drawPath(b, p);
+                }
+                break;
+            }
             case GEAR: {
                 if (gearBmp != null) {
                     float h2 = r * 1.9f;
@@ -274,6 +382,8 @@ public final class Icons {
                 // иконка пользователя (ic_eth.png) без изменений, только перекрашивается в цвет значка
                 if (ethBmp != null) {
                     float h2 = r * 1.7f, w2 = h2 * ethBmp.getWidth() / ethBmp.getHeight();
+                    if (Float.isNaN(ethShift)) ethShift = shiftOf(ethBmp);
+                    cx -= ethShift * w2;
                     RF.set(cx - w2 / 2f, cy - h2 / 2f, cx + w2 / 2f, cy + h2 / 2f);
                     p.setStyle(Paint.Style.FILL);
                     p.setFilterBitmap(true);

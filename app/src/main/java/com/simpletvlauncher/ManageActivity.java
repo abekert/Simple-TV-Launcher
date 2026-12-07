@@ -23,7 +23,7 @@ import java.util.Set;
 public class ManageActivity extends Activity {
     private Prefs prefs;
     private float s;
-    private boolean favMode, hideMode;
+    private boolean favMode, hideMode, hiddenExpanded;
     private LinearLayout col;
     private Snap sv;
     private TextView sub;
@@ -107,9 +107,18 @@ public class ManageActivity extends Activity {
     private String lastPkg;         // приложение, на котором стоял фокус (чтобы вернуть его после перестройки списка)
     private int lastIdx;            // и номер его строки, если приложения уже нет в списке (например, удалили)
     private boolean rebuilding;     // список только что перестроен и ещё не разложен по экрану: прокручивать рано
+    private boolean centerNext;
     private ViewTreeObserver.OnPreDrawListener pre;
 
     private int margin() { return Math.round(8 * s); }
+
+    /** Одинаковое число целых строк с разделителем приоритетных и без него. */
+    private int rowHeight(int height) {
+        int base = Math.round(84 * s), gap = Math.round(10 * s);
+        int count = Math.max(1, height / (base + gap));
+        int separator = Math.max(2, Math.round(3 * s)) + Math.round(26 * s);
+        return Math.max(1, Math.min(base, (height - separator) / count - gap));
+    }
 
     private List<View> rows() {
         List<View> r = new java.util.ArrayList<>();
@@ -122,9 +131,10 @@ public class ManageActivity extends Activity {
         List<View> rows = rows();
         int idx = rows.indexOf(n), m = margin(), hgt = sv.getHeight();
         if (idx < 0) return;
+        View bottom = hiddenExpanded && "@hidden".equals(n.getTag()) && idx + 1 < rows.size() ? rows.get(idx + 1) : n;
         first = Math.max(0, Math.min(first, rows.size() - 1));
         if (idx < first) first = idx;
-        else while (first < idx && n.getBottom() > rows.get(first).getTop() - m + hgt) first++;
+        else while (first < idx && bottom.getBottom() > rows.get(first).getTop() - m + hgt) first++;
         tgt = Math.min(Math.max(0, rows.get(first).getTop() - m), sv.max());
     }
 
@@ -143,6 +153,13 @@ public class ManageActivity extends Activity {
         @Override protected void onMeasure(int ws, int hs) {
             int w = MeasureSpec.getSize(ws), h = MeasureSpec.getSize(hs);
             setMeasuredDimension(w, h);
+            int height = rowHeight(h);
+            for (int i = 0; i < col.getChildCount(); i++) {
+                View row = col.getChildAt(i);
+                if (!(row instanceof GlassView)) continue;
+                ViewGroup.LayoutParams lp = row.getLayoutParams();
+                if (lp.height != height) { lp.height = height; row.setLayoutParams(lp); }
+            }
             View c = getChildAt(0);
             if (c != null) c.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
         }
@@ -160,7 +177,7 @@ public class ManageActivity extends Activity {
             // выделение не должно уходить от видимой области дальше чем на строку: если ушло (кадры не успевали) — список догоняет мгновенно
             View f = col.getFocusedChild();
             if (f != null && !rebuilding) {
-                int sy = getScrollY(), row = Math.round(98 * s);
+                int sy = getScrollY(), row = f.getHeight() + Math.round(10 * s);
                 int off = f.getTop() < sy ? sy - f.getTop() : Math.max(0, f.getBottom() - (sy + getHeight()));
                 if (off > row) { aim(f); jump(tgt); }
             }
@@ -222,26 +239,46 @@ public class ManageActivity extends Activity {
     }
 
     private void updateSub() {
-        int hidden = 0;
+        int hidden = 0, pinned = 0;
         Set<String> hs = prefs.hidden();
-        for (AppRepo.AppItem a : all) if (hs.contains(a.pkg)) hidden++;
-        if (favMode) sub.setText(L.t("OK — добавить в избранное или убрать · удержание — меню"));
-        else if (hideMode) sub.setText(L.t("OK — скрыть или показать на главном экране · удержание — меню"));
-        else sub.setText(L.t("Всего: ") + all.size() + L.t(" · скрыто: ") + hidden + L.t(" · избранных: ") + prefs.favs().size()
-                + (prefs.oneTap() ? L.t(" · удержание — меню") : ""));
+        List<String> ps = prefs.favs();
+        for (AppRepo.AppItem a : all) {
+            if (hs.contains(a.pkg)) hidden++;
+            if (ps.contains(a.pkg)) pinned++;
+        }
+        String text;
+        if (favMode) text = L.t("OK — поднять вверх списка или убрать · удержание — меню");
+        else if (hideMode) text = L.t("OK — скрыть или показать на главном экране · удержание — меню");
+        else text = L.t("Всего: ") + all.size() + L.t(" · вверху этого списка: ") + pinned
+                + L.t(" · скрыто с главного экрана: ") + hidden;
+        sub.setText(OutlineText.centerDots(text));
     }
 
     private void populate() { populate(null); }
 
     /** focusPkg — приложение, на которое вернуть фокус после перестройки списка (иначе на то, где он стоял; если его уже нет — на ту же позицию). */
     private void populate(String focusPkg) {
+        final boolean center = centerNext;
+        centerNext = false;
         if (focusPkg == null) focusPkg = lastPkg;
         final int prevIdx = lastIdx;
         col.removeAllViews();
         int want = -1, n = 0;
         final List<AppRepo.AppItem> lst = AppRepo.favFirst(all, prefs);
+        final Set<String> menuHidden = prefs.menuHidden();
+        final boolean menu = !favMode && !hideMode;
+        if (menu) lst.removeIf(a -> menuHidden.contains(a.pkg));
+        final int visibleCount = lst.size();
+        boolean hasHidden = menu && visibleCount < all.size();
+        if (menu && hiddenExpanded) {
+            for (AppRepo.AppItem a : all) if (menuHidden.contains(a.pkg)) lst.add(a);
+        }
         final List<String> fav = prefs.favs();
         for (final AppRepo.AppItem a : lst) {
+            if (menu && n == visibleCount) {
+                if ("@hidden".equals(focusPkg)) want = col.getChildCount();
+                hiddenButton();
+            }
             final GlassView r = new GlassView(this);
             r.left = true;
             r.label = a.label;
@@ -256,7 +293,7 @@ public class ManageActivity extends Activity {
                 else menu(r, a);     // OK: открыть, показать/скрыть, избранное, удалить, о приложении
             });
             r.setOnLongClickListener(v -> { menu(r, a); return true; });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Math.round(88 * s));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Math.round(84 * s));
             lp.bottomMargin = Math.round(10 * s);
             lp.leftMargin = Math.round(12 * s);
             lp.rightMargin = Math.round(12 * s);
@@ -274,6 +311,10 @@ public class ManageActivity extends Activity {
                 col.addView(sep, sl);
             }
             n++;
+        }
+        if (hasHidden && !hiddenExpanded) {
+            if ("@hidden".equals(focusPkg)) want = col.getChildCount();
+            hiddenButton();
         }
         updateSub();
         View target = want >= 0 ? col.getChildAt(want) : null;
@@ -295,7 +336,15 @@ public class ManageActivity extends Activity {
                 rebuilding = false;
                 View fv = getCurrentFocus();
                 if (fv == null || fv.getParent() != col) fv = ft;
-                aim(fv);
+                if (center) {
+                    List<View> rs = rows();
+                    int idx = rs.indexOf(fv);
+                    int y = fv.getTop() + fv.getHeight() / 2 - sv.getHeight() / 2;
+                    first = 0;
+                    while (first + 1 < idx && Math.abs(rs.get(first + 1).getTop() - margin() - y)
+                            < Math.abs(rs.get(first).getTop() - margin() - y)) first++;
+                    tgt = Math.min(sv.max(), Math.max(0, rs.get(first).getTop() - margin()));
+                } else aim(fv);
                 sv.jump(tgt);
                 return true;
             }
@@ -304,10 +353,22 @@ public class ManageActivity extends Activity {
         sv.invalidate();
     }
 
+    private void hiddenButton() {
+        GlassView g = new GlassView(this);
+        g.left = true;
+        g.label = (hiddenExpanded ? "▾ " : "▸ ") + L.t("Скрытые приложения");
+        g.radius = 22 * s;
+        g.focusScale = 1.02f;
+        g.setTag("@hidden");
+        g.setOnClickListener(v -> { hiddenExpanded = !hiddenExpanded; populate("@hidden"); });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Math.round(84 * s));
+        lp.setMargins(Math.round(12 * s), 0, Math.round(12 * s), Math.round(10 * s));
+        col.addView(g, lp);
+    }
+
     private void style(GlassView r, AppRepo.AppItem a) {
         boolean hid = prefs.hidden().contains(a.pkg);
         r.lock = prefs.isLocked(a.pkg);
-        r.fav = prefs.favs().contains(a.pkg);
         r.eye = hid ? 2 : 1;        // глаз: показано — 100%, скрыто — 50%
         r.invalidate();
     }
@@ -330,7 +391,13 @@ public class ManageActivity extends Activity {
 
     private void toggleFav(final AppRepo.AppItem a) {
         List<String> f = prefs.favs();
-        if (!f.remove(a.pkg)) f.add(a.pkg);
+        Set<String> hidden = prefs.menuHidden();
+        if (hidden.remove(a.pkg)) {
+            prefs.setMenuHidden(hidden);
+            f.remove(a.pkg);
+            f.add(0, a.pkg);
+            centerNext = true;
+        } else if (!f.remove(a.pkg)) f.add(a.pkg);
         prefs.setFavs(f);
         populate(a.pkg);
     }
@@ -387,17 +454,21 @@ public class ManageActivity extends Activity {
         }).show();
     }
 
-    private void menu(final GlassView r, final AppRepo.AppItem a) {
+    private GlassDialog menu(final GlassView r, final AppRepo.AppItem a) {
         boolean hid = prefs.hidden().contains(a.pkg);
         boolean lk = prefs.isLocked(a.pkg);
         final List<String> fl = prefs.favs();
-        final boolean fv = fl.contains(a.pkg);
+        final boolean fv = fl.contains(a.pkg) && !prefs.menuHidden().contains(a.pkg);
         List<String> its = new java.util.ArrayList<>();
         final List<Integer> ids = new java.util.ArrayList<>();
         String[] base = {L.t("Открыть"), hid ? L.t("Показать на рабочем столе") : L.t("Скрыть с рабочего стола"),
-                fv ? L.t("Убрать из избранного") : L.t("В избранное"),
+                fv ? L.t("Убрать из верхней части списка") : L.t("Поднять вверх списка"),
                 lk ? L.t("Снять защиту PIN-кодом") : L.t("Защитить PIN-кодом"), L.t("Удалить"), L.t("О приложении")};
-        for (int k = 0; k < base.length; k++) {
+        for (int k : new int[]{0, 2, 1, 3, 4, 5}) {
+            if (k == 1 && !favMode && !hideMode) {
+                its.add(L.t(prefs.menuHidden().contains(a.pkg) ? "Убрать из скрытых" : "Скрыть из этого списка"));
+                ids.add(13);
+            }
             if (k == 3) { its.add(L.t("Задать пользовательское имя")); ids.add(12); }
             its.add(base[k]); ids.add(k);
             if (k == 2 && fv) {
@@ -406,7 +477,7 @@ public class ManageActivity extends Activity {
                 if (pos < fl.size() - 1) { its.add(L.t("Переместить ниже")); ids.add(11); }
             }
         }
-        GlassDialog.menu(this, a.label, its.toArray(new String[0]), i -> {
+        GlassDialog dialog = GlassDialog.menu(this, a.label, its.toArray(new String[0]), i -> {
             switch (ids.get(i)) {
                 case 0: launch(a); break;
                 case 1: toggle(r, a); break;
@@ -417,7 +488,28 @@ public class ManageActivity extends Activity {
                 case 10: moveFav(a, -1); break;
                 case 11: moveFav(a, 1); break;
                 case 12: rename(a); break;
+                case 13: toggleMenuHidden(a); break;
             }
-        }).show();
+        });
+        dialog.show();
+        return dialog;
+    }
+
+    private void toggleMenuHidden(AppRepo.AppItem a) {
+        Set<String> hidden = prefs.menuHidden();
+        String focus = a.pkg;
+        if (hidden.remove(a.pkg)) {
+            centerNext = true;
+        } else {
+            List<AppRepo.AppItem> visible = AppRepo.favFirst(all, prefs);
+            visible.removeIf(item -> hidden.contains(item.pkg));
+            for (int i = 0; i < visible.size(); i++) if (visible.get(i).pkg.equals(a.pkg)) {
+                focus = i + 1 < visible.size() ? visible.get(i + 1).pkg : i > 0 ? visible.get(i - 1).pkg : "@hidden";
+                break;
+            }
+            hidden.add(a.pkg);
+        }
+        prefs.setMenuHidden(hidden);
+        populate(focus);
     }
 }

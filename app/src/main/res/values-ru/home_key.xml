@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="home_key_label">Simple TV Launcher</string>
-    <string name="home_key_desc">Нужна, чтобы кнопка «Домой» открывала Simple TV Launcher (на некоторых устройствах она упорно ведёт в стандартный лаунчер) и чтобы лаунчер сам открывался при включении устройства. Ничего другого служба не читает и не делает.</string>
+    <string name="home_key_desc">Открывает Simple TV Launcher кнопкой «Домой» и запускает лаунчер при включении устройства.</string>
 </resources>

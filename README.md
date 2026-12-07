@@ -2,7 +2,9 @@
 
 **English** | [Русский](README.ru.md) | [Українська](README.ua.md)
 
-A lightweight tvOS-style Android TV launcher with a frosted-glass look: app tiles, weather, quick settings. No AndroidX, about 180 KB.
+A lightweight tvOS-style Android TV launcher with a frosted-glass look: app tiles, weather, quick settings. No AndroidX, under 200 KB.
+
+**Current source version: 1.9.** Interface languages: Russian, English and Ukrainian.
 
 <img width="1920" height="1080" alt="photo_1_2026-11-20_23-49-09" src="https://github.com/user-attachments/assets/bdc50171-cd1f-4d2b-9eb2-0d3adc442961" />
 <img width="1920" height="1080" alt="photo_2_2026-11-20_23-49-10" src="https://github.com/user-attachments/assets/55f39c73-cec2-42e0-9300-83f936d00d95" />
@@ -28,12 +30,13 @@ A lightweight tvOS-style Android TV launcher with a frosted-glass look: app tile
 
 ### Customization
 - A configurable grid: banner or square-icon tiles, tile size from Auto to Huge, up to 15 square icons per row, grid position (top / center / bottom), fit-width or centered alignment, names and labels on the left / center / right, optionally no panel behind apps
-- Move tiles around, sort them back alphabetically, hide apps, mark favorites and give apps custom names; hide or favorite several apps at once
-- Show or hide the date, the selected app name (with adjustable size), category labels, the weather widget and the top capsule buttons (search, input source, VPN, network, "All apps", system settings)
+- Move tiles around, sort them back alphabetically, hide apps from the home screen or independently from "All apps", move apps to the top of the list and give them custom names; batch hiding and moving to the top are supported
+- Show or hide the date, the selected app name (with adjustable size), category labels, the weather widget and the top capsule buttons (search, input source, VPN, Bluetooth, network, "All apps", launcher and system settings)
 - The bottom panel buttons can be moved to the top capsule
-- Font size (4 steps), three glass effect levels, optional glow around the selected tile, optional high-contrast text
+- Hold OK on a capsule icon to open Move/Hide (VPN and search also offer a provider picker). Choose Move, then use Left/Right and OK or Back to save. Bottom-panel buttons still move directly on hold. Launcher settings cannot be hidden. "Restore capsule icon order" resets the capsule layout in Home screen settings
+- Font size (3 steps), three glass effect levels, optional glow around the selected tile, optional high-contrast text
 - Optional cyclic navigation within a row, and cyclic vertical scrolling in settings, the "All apps" list and context menus
-- The "All apps" menu with an app context menu (open, favorite, hide, rename, PIN protection, uninstall, app info); apps can optionally open with a single press (hold for the menu)
+- The "All apps" menu with an app context menu (open, move to top, hide, rename, PIN protection, uninstall, app info) and an expandable hidden-apps section; apps can optionally open with a single press (hold for the menu)
 
 ### Backgrounds and colors
 - Solid fills, gradients, images or video, with adjustable saturation, blur and dimming. The design of the whole launcher follows the chosen background
@@ -45,6 +48,8 @@ A lightweight tvOS-style Android TV launcher with a frosted-glass look: app tile
 - Several styles to choose from, on every screen: simple (on by default) or tvOS-style with glass and adjustable bounce. They can also be turned off
 
 ### Weather
+The widget expands for long city names. The first line shows "Feels like −22 · Partly cloudy"; the city is on the second line. City selection is manual.
+
 - Built-in forecast: current conditions, the coming hours and days, wind, humidity, pressure and precipitation
 - Sources: MET Norway, 7Timer, Bright Sky; city search
 - Metric, US and UK units

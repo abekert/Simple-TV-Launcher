@@ -26,6 +26,8 @@ public class GlassView extends View {
 
     private final boolean fineHaze;   // в настройках дымка тонкая (см. UI.fineScreen)
     boolean weatherLine;              // следующий текст — вторая строка погоды: дымка тонкая, как у даты, но светлее
+    boolean centerDots;               // все разделители карточки копии — по центру строчных букв
+    boolean instantFocus;             // Bluetooth: выбранная строка появляется сразу, без анимации
     public float radius = 20;
     public int icon;                 // Icons.*
     public String label, value, title;
@@ -34,15 +36,16 @@ public class GlassView extends View {
     public boolean floating;         // фокус рисует плавающая подсветка, не сама плитка
     public boolean frosted;          // frosted glass with backdrop blur (home screen)
     public boolean blurBack;          // dialog row: blurred backdrop snapshot
+    Backdrop backdrop;                // снимок принадлежит окну, а не всему приложению
     public int tint;                 // строка настроек: заливка другим цветом (0 — нет)
     public boolean warn;            // строка настроек: жёлтый «!» перед названием
     public int eye;                 // строка списка приложений: 1 — глаз (показано, 100%), 2 — тот же глаз вполсилы (скрыто)
-    public boolean fav;             // строка списка приложений: звёздочка слева от глаза (приложение в избранном)
     public boolean lock;            // строка списка приложений: замок (приложение под PIN-кодом)
     public boolean plain;           // без собственного стекла (кнопка внутри капсулы)
     public float focusScale = 1.08f;
     public Painter painter;
     public int iconColor = 0xFFFFFFFF;
+    float iconShift;
 
     protected final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     protected final Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -117,6 +120,11 @@ public class GlassView extends View {
     }
 
     public void applyFocusScale() {
+        if (instantFocus) {
+            animate().cancel(); springing = false;
+            float t = !isFocused() ? 1f : UI.tvos ? liquidScale() : UI.anim == Prefs.ANIM_SIMPLE ? capped(focusScale) : 1f;
+            setScaleX(snap(getWidth(), t)); setScaleY(snap(getHeight(), t)); return;
+        }
         boolean on = isFocused();
         if (springing) { animate().cancel(); springing = false; }
         if (UI.tvos) {
@@ -150,11 +158,11 @@ public class GlassView extends View {
 
     protected void drawBg(Canvas c) {
         int w = getWidth(), h = getHeight();
-        if (material && blurBack && Backdrop.has() && !(pill() && isFocused())) {
-            Backdrop.draw(this, c, w, h, radius, true);
+        if (material && blurBack && backdrop != null && backdrop.has() && !(pill() && isFocused())) {
+            backdrop.draw(this, c, w, h, radius, true);
             p.setStyle(Paint.Style.FILL);
             p.setShader(null);
-            p.setColor(Backdrop.shade());
+            p.setColor(backdrop.shade());
             c.drawRect(0, 0, w, h, p);
             if (UI.shade) {                  // светлые обои: кнопки окна темнее, как и само окно
                 p.setColor(UI.SHADE_PANEL);
@@ -282,7 +290,7 @@ public class GlassView extends View {
         // в фокусе таблетка белая, а содержимое тёмное
         boolean dk = isFocused() && (material ? pill() : !UI.tvos && (solidFocus || plain));
         int w = getWidth(), h = getHeight();
-        int ic = dk ? ColorUtil.alpha(0xFF1B1B22, android.graphics.Color.alpha(iconColor) >= 0xF0 ? 255 : 120) : iconColor;
+        int ic = isSelected() ? 0xFFFFC53D : dk ? ColorUtil.alpha(0xFF1B1B22, android.graphics.Color.alpha(iconColor) >= 0xF0 ? 255 : 120) : iconColor;
         if (left) {
             float pad = h * 0.3f, x = pad;
             if (swatch != 0) {
@@ -312,29 +320,6 @@ public class GlassView extends View {
                 int ec = dk ? 0xFF55555F : 0xFFFFFFFF;
                 Icons.draw(c, Icons.EYE, w - pad - er * 1.4f, h / 2f, er, p, ColorUtil.alpha(ec, eye == 1 ? 255 : 26));
                 vw = er * 2.8f + pad;
-            }
-            if (fav) {          // звёздочка избранного — слева от глаза, высотой примерно с него
-                float r = h * 0.27f;
-                float cx2 = w - vw - pad * 0.55f - r, cy2 = h / 2f + r * 0.095f;      // поправка: нижние лучи короче верхнего
-                p.setStyle(Paint.Style.FILL);
-                p.setShader(null);
-                p.setColor(dk ? 0xFFB07A00 : 0xFFFFD25A);
-                android.graphics.Path star = new android.graphics.Path();
-                for (int k = 0; k < 10; k++) {
-                    double ang = -Math.PI / 2 + k * Math.PI / 5;
-                    float rr = k % 2 == 0 ? r : r * 0.45f;
-                    float px = cx2 + (float) Math.cos(ang) * rr, py = cy2 + (float) Math.sin(ang) * rr;
-                    if (k == 0) star.moveTo(px, py); else star.lineTo(px, py);
-                }
-                star.close();
-                if (!dk) {
-                    UI.edge(p, UI.scale(getContext()));
-                    c.drawPath(star, p);
-                    p.setStyle(Paint.Style.FILL);
-                    p.setColor(0xFFFFD25A);
-                }
-                c.drawPath(star, p);
-                vw += 2 * r + pad * 0.55f;
             }
             if (value != null) {
                 tp.setTypeface(REG);
@@ -367,12 +352,19 @@ public class GlassView extends View {
         if (icon != 0) {
             float r = (label != null ? h * 0.22f : h * 0.3f);
             float cy = label != null ? h * 0.37f : h / 2f;
-            Icons.draw(c, icon, w / 2f, cy, r, p, ic);
+            // Оптический центр этих двух рисунков в верхней капсуле левее геометрического.
+            float dx = focusOffset();
+            if (floating && icon == Icons.SEARCH) dx -= h / 42f; // рукоятка смещает видимый центр лупы вправо
+            if (floating && (icon == Icons.BLUETOOTH || icon == Icons.BLUETOOTH_CONNECTED)) dx -= h / 84f;
+            if (plain) dx = iconShift;
+            Icons.draw(c, icon, w / 2f + dx, cy, r, p, ic);
         }
         if (label != null) {
             text(c, label, w / 2f, h * 0.84f, h * 0.22f, dk ? 0xFF1B1B22 : 0xE6FFFFFF, 1, Paint.Align.CENTER, w * 0.94f);
         }
     }
+
+    float focusOffset() { return !plain && floating && (icon == Icons.INPUT || icon == Icons.SEARCH) ? getHeight() / 21f : 0; }
 
     /** style: 0 light, 1 regular, 2 medium. maxW<=0 — без обрезки. */
     public void text(Canvas c, String s, float x, float y, float size, int color, int style, Paint.Align al, float maxW) {
@@ -422,6 +414,16 @@ public class GlassView extends View {
 
     /** Строка целиком. Во второй строке погоды точка-разделитель рисуется отдельно (см. dot). */
     private void line(Canvas c, String s, float x, float y) {
+        if (centerDots) {
+            int start = 0;
+            for (int i = 0; i < s.length(); i++) if (s.charAt(i) == DOT) {
+                c.drawText(s, start, i, x + tp.measureText(s, 0, start), y, tp);
+                c.drawText(s, i, i + 1, x + tp.measureText(s, 0, i), y + centerY("х", 0) - centerY(s, i), tp);
+                start = i + 1;
+            }
+            c.drawText(s, start, s.length(), x + tp.measureText(s, 0, start), y, tp);
+            return;
+        }
         int d = weatherLine ? s.indexOf(DOT) : -1;
         if (d < 0) {
             c.drawText(s, x, y, tp);

@@ -24,9 +24,159 @@ public class GlassDialog extends Dialog {
 
     private GlassDialog(Context c) { super(c, R.style.GlassDialog); }
 
+    // Bluetooth живёт в том же Surface, что рабочий стол: без смены окон и OEM exit-перехода.
+    private ViewGroup inlineHost;
+    private View inlineView, previousFocus, initialFocus;
+    private ViewGroup blockedView;
+    private int focusMode;
+    private android.content.DialogInterface.OnDismissListener inlineDismiss;
+    private Backdrop backdrop;
+
+    private void bindBackdrop(View v) {
+        if (v instanceof GlassView) { ((GlassView) v).backdrop = backdrop; v.invalidate(); }
+        else if (v instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) v;
+            for (int i = 0; i < group.getChildCount(); i++) bindBackdrop(group.getChildAt(i));
+        }
+    }
+
+    void showIn(android.app.Activity activity) {
+        inlineHost = (ViewGroup) activity.findViewById(android.R.id.content);
+        previousFocus = activity.getCurrentFocus();
+        // Пока верхний слой открыт, нижние слои вообще не участвуют в поиске фокуса.
+        // Иначе removeView на мгновение выбирает VPN/плитку до восстановления previousFocus.
+        // Стек LIFO: более глубокие слои уже заблокированы своими верхними соседями.
+        blockedView = (ViewGroup) inlineHost.getChildAt(inlineHost.getChildCount() - 1);
+        focusMode = blockedView.getDescendantFocusability();
+        blockedView.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        ViewGroup content = (ViewGroup) getWindow().getDecorView().findViewById(android.R.id.content);
+        View panel = content.getChildAt(0);
+        ViewGroup.LayoutParams size = panel.getLayoutParams();
+        content.removeView(panel);
+        android.widget.FrameLayout overlay = new android.widget.FrameLayout(activity) {
+            @Override public boolean dispatchKeyEvent(KeyEvent e) {
+                // Back централизован в MainActivity: оба маршрута закрывают только верхний слой.
+                if (ListCycle.key(list, e, listHasText)) return true;
+                int key = e.getKeyCode();
+                if (initialFocus instanceof EditText && initialFocus.hasFocus()
+                        && (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT)) return super.dispatchKeyEvent(e);
+                if (key >= KeyEvent.KEYCODE_DPAD_UP && key <= KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    if (e.getAction() == KeyEvent.ACTION_DOWN) {
+                        int dir = new int[]{View.FOCUS_UP, View.FOCUS_DOWN, View.FOCUS_LEFT, View.FOCUS_RIGHT}[key-KeyEvent.KEYCODE_DPAD_UP];
+                        View next = android.view.FocusFinder.getInstance().findNextFocus(this, findFocus(), dir);
+                        if (next != null) next.requestFocus();
+                    }
+                    return true;
+                }
+                return super.dispatchKeyEvent(e);
+            }
+        };
+        overlay.setClickable(true);
+        overlay.setFocusable(true);
+        overlay.setFocusableInTouchMode(true);
+        overlay.addView(panel, new android.widget.FrameLayout.LayoutParams(size.width, size.height, Gravity.CENTER));
+        inlineView = overlay;
+        inlineHost.addView(overlay, new ViewGroup.LayoutParams(-1, -1));
+        if (list != null) for (int i = 0; i < list.getChildCount(); i++)
+            if (list.getChildAt(i) instanceof GlassView) {
+                ((GlassView) list.getChildAt(i)).instantFocus = true;
+                list.getChildAt(i).setFocusableInTouchMode(true);
+            }
+        overlay.requestFocus();
+        if (initialFocus != null) initialFocus.requestFocus();
+        else if (list != null && list.getChildCount() != 0) list.getChildAt(listHasText ? 1 : 0).requestFocus();
+        overlay.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            public boolean onPreDraw() {
+                overlay.getViewTreeObserver().removeOnPreDrawListener(this);
+                if (list != null) for (int i = 0; i < list.getChildCount(); i++)
+                    if (list.getChildAt(i) instanceof GlassView) {
+                        GlassView row = (GlassView) list.getChildAt(i);
+                        row.applyFocusScale(); row.instantFocus = false;
+                    }
+                return true;
+            }
+        });
+    }
+
+    @Override public void setOnDismissListener(android.content.DialogInterface.OnDismissListener listener) {
+        inlineDismiss = listener;
+        super.setOnDismissListener(listener);
+    }
+    @Override public boolean isShowing() { return inlineView != null || super.isShowing(); }
+    @Override public void dismiss() {
+        if (inlineView == null) { super.dismiss(); return; }
+        inlineHost.removeView(inlineView);
+        inlineView = null;
+        blockedView.setDescendantFocusability(focusMode);
+        if (previousFocus != null && previousFocus.isAttachedToWindow()) previousFocus.requestFocus();
+        if (inlineDismiss != null) inlineDismiss.onDismiss(this);
+    }
+
     /** Список пунктов или кнопок окна (для циклической прокрутки); у ввода текста и PIN-кода его нет. */
     private LinearLayout list;
     private boolean listHasText;
+    private TextView menuMessage;
+
+    /** Сервисный текст над списком: без рамки, нажатий и фокуса пульта. */
+    void setMenuMessage(String text) {
+        if (menuMessage == null) {
+            float s = UI.scale(getContext());
+            menuMessage = UI.text(getContext(), "", 27 * s, 0xBBFFFFFF, GlassView.REG);
+            menuMessage.setSingleLine(false);
+            menuMessage.setMaxLines(2);
+            menuMessage.setFocusable(false);
+            menuMessage.setClickable(false);
+            menuMessage.setPadding(Math.round(16 * s), Math.round(8 * s), Math.round(16 * s), Math.round(18 * s));
+            LinearLayout holder = (LinearLayout) list.getParent().getParent();
+            holder.setOrientation(LinearLayout.VERTICAL);
+            holder.addView(menuMessage, 0, new LinearLayout.LayoutParams(-1, -2));
+        }
+        if (!android.text.TextUtils.equals(menuMessage.getText(), text)) menuMessage.setText(text);
+        int visibility = text == null || text.isEmpty() ? View.GONE : View.VISIBLE;
+        if (menuMessage.getVisibility() != visibility) menuMessage.setVisibility(visibility);
+    }
+
+    /** Обновляем живой список Bluetooth без закрытия окна и потери фокуса. */
+    void updateMenuIcons(String[] items, int[] icons, OnPick cb) {
+        updateMenuIcons(items, icons, null, cb);
+    }
+
+    void updateMenuIcons(String[] items, int[] icons, String[] keys, OnPick cb) {
+        float s = UI.scale(getContext());
+        int selected = list.indexOfChild(list.findFocus());
+        Object key = selected < 0 ? null : list.getChildAt(selected).getTag();
+        int wanted = selected;
+        for (int i = 0; i < items.length; i++) {
+            final int index = i;
+            GlassView r;
+            if (i < list.getChildCount()) r = (GlassView) list.getChildAt(i);
+            else {
+                r = row(getContext(), items[i], s);
+                r.backdrop = backdrop;
+                if (inlineHost != null) r.setFocusableInTouchMode(true);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Math.round(80 * s));
+                lp.bottomMargin = Math.round(10 * s);
+                list.addView(r, lp);
+            }
+            if (!android.text.TextUtils.equals(r.label, items[i]) || r.icon != icons[i]) {
+                r.label = items[i]; r.icon = icons[i]; r.invalidate();
+            }
+            r.centerDots = true;
+            r.setTag(keys == null ? null : keys[i]);
+            if (key != null && keys != null && key.equals(keys[i])) wanted = i;
+            r.setOnClickListener(v -> cb.pick(index));
+        }
+        while (list.getChildCount() > items.length) list.removeViewAt(list.getChildCount() - 1);
+        View sv = (View) list.getParent();
+        ViewGroup.LayoutParams lp = sv.getLayoutParams();
+        int pitch = Math.round(90 * s);
+        int height = Math.min(items.length * pitch + list.getPaddingTop(), 8 * pitch - Math.round(2 * s) + 2);
+        if (lp.height != height) { lp.height = height; sv.setLayoutParams(lp); }
+        if (wanted >= 0 && items.length > 0) {
+            View target = list.getChildAt(Math.min(wanted, items.length - 1));
+            if (!target.hasFocus()) target.requestFocus();
+        }
+    }
 
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
         return ListCycle.key(list, e, listHasText) || super.dispatchKeyEvent(e);
@@ -35,18 +185,23 @@ public class GlassDialog extends Dialog {
     private static GlassDialog base(Context c, String title, View body, float s, int widthRef) {
         final GlassDialog d = new GlassDialog(c);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        if (c instanceof android.app.Activity) Backdrop.capture((android.app.Activity) c); else Backdrop.clear();
+        d.backdrop = c instanceof android.app.Activity ? Backdrop.capture((android.app.Activity) c) : null;
+        d.bindBackdrop(body);
         final float cr = 40 * s;
         final android.graphics.Paint tp = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
         final android.graphics.RectF rr = new android.graphics.RectF();
         LinearLayout panel = new LinearLayout(c) {
+            @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+                super.onLayout(changed, l, t, r, b);
+                if (changed) { d.bindBackdrop(body); invalidate(); }
+            }
             @Override protected void onDraw(android.graphics.Canvas cv) {
                 float w = getWidth(), h = getHeight();
                 rr.set(0, 0, w, h);
                 tp.setStyle(android.graphics.Paint.Style.FILL);
-                if (Backdrop.has()) {
-                    Backdrop.draw(this, cv, w, h, cr, false);
-                    tp.setColor(Backdrop.shade());
+                if (d.backdrop != null && d.backdrop.has()) {
+                    d.backdrop.draw(this, cv, w, h, cr, false);
+                    tp.setColor(d.backdrop.shade());
                 } else tp.setColor(0xE61A1A1E);
                 cv.drawRoundRect(rr, cr, cr, tp);
                 if (UI.shade) {                  // светлые обои: стекло темнее, чтобы белый текст окна читался
@@ -153,10 +308,11 @@ public class GlassDialog extends Dialog {
         holder.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.min(maxH, need)));
         ref[0] = base(c, title, holder, s, Math.max(760, Math.min(1500, title.length() * 21)));     // длинный заголовок — шире окно
         ref[0].list = col;
+        ref[0].initialFocus = col.getChildAt(Math.max(0, Math.min(defIdx, col.getChildCount() - 1)));
         // фокус сразу стоит на нужном пункте, а не «нигде», пока не нажмёшь вниз
         ref[0].setOnShowListener(new android.content.DialogInterface.OnShowListener() {
             @Override public void onShow(android.content.DialogInterface d) {
-                View v = col.getChildAt(Math.max(0, Math.min(defIdx, col.getChildCount() - 1)));
+                View v = ref[0].initialFocus;
                 if (v != null) v.requestFocus();
             }
         });
@@ -246,6 +402,7 @@ public class GlassDialog extends Dialog {
             }
         });
         ref[0] = base(c, title, col, s, 900);
+        ref[0].initialFocus = et;
         ref[0].getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN);
         return ref[0];
     }

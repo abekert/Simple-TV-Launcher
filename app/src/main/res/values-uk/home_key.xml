@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_key_label">Simple TV Launcher</string>
+    <string name="home_key_desc">Відкриває Simple TV Launcher кнопкою «Додому» та запускає лаунчер під час увімкнення пристрою.</string>
+</resources>

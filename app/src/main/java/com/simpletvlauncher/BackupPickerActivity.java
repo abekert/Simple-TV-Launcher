@@ -193,7 +193,9 @@ public class BackupPickerActivity extends Activity {
         if (it.ok) {
             float f = h * 0.072f;
             String[] lines = {it.bg, it.grid, it.pos, it.look};
+            v.centerDots = true;
             for (int i = 0; i < lines.length; i++) v.text(c, lines[i], pad, h * (0.52f + i * 0.13f), fit(lines[i], f, w - 2 * pad), 0xB8FFFFFF, 1, Paint.Align.LEFT, w - 2 * pad);
+            v.centerDots = false;
         } else {
             v.text(c, L.t("Восстановить нельзя"), pad, h * 0.67f, h * 0.088f, 0xFFFF9A8A, 2, Paint.Align.LEFT, w - 2 * pad);
             v.text(c, L.t("Копия другой версии или повреждена"), pad, h * 0.85f, h * 0.075f, 0xB8FFFFFF, 1, Paint.Align.LEFT, w - 2 * pad);

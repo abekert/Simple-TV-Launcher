@@ -178,7 +178,7 @@ public class WeatherActivity extends Activity {
             Icons.weather(c, cur.icon, left - ib.left * r, mid - ib.centerY() * r, r, v.tp);
             v.text(c, now0, hh * 0.65f, base, hh * 0.4f, 0xFFFFFFFF, 2, Paint.Align.LEFT, 0);
             v.text(c, cur.desc, hh * 0.1f, hh * 0.725f, hh * 0.1f, 0xF2FFFFFF, 1, Paint.Align.LEFT, w - hh * 0.2f);
-            String feel = cur.feel == null ? "" : L.t("Ощущается как ") + Weather.temp(cur.feel);
+            String feel = cur.feel == null ? "" : L.t("Ощущается как") + " " + Weather.temp(cur.feel);
             v.text(c, feel, hh * 0.1f, hh * LAST_Y, hh * 0.085f, 0xA6FFFFFF, 1, Paint.Align.LEFT, w - hh * 0.2f);
         };
         put(content, curP, 96, 190, 760, 300);
@@ -259,10 +259,10 @@ public class WeatherActivity extends Activity {
         float edge = w - hh * 0.1f, y0 = hh * HEAD_Y, left = edge;
         if (isCur) {
             left -= right(c, v, Weather.temp(p.t), edge, y0, 0.115f, 0xFFFFFFFF, 2);
-        } else {                // справа налево: «От −8°C   До −7°C»
-            left -= right(c, v, Weather.temp(p.tMax != null ? p.tMax : p.t), left, y0, 0.115f, 0xFFFFFFFF, 2) + hh * 0.03f;
-            left -= right(c, v, L.t("До"), left, y0, 0.08f, 0xB8FFFFFF, 1) + hh * 0.08f;
+        } else {                // справа налево: «От −14°C   До −20°C»
             left -= right(c, v, Weather.temp(p.tMin), left, y0, 0.115f, 0xFFFFFFFF, 2) + hh * 0.03f;
+            left -= right(c, v, L.t("До"), left, y0, 0.08f, 0xB8FFFFFF, 1) + hh * 0.08f;
+            left -= right(c, v, Weather.temp(p.tMax != null ? p.tMax : p.t), left, y0, 0.115f, 0xFFFFFFFF, 2) + hh * 0.03f;
             left -= right(c, v, L.t("От"), left, y0, 0.08f, 0xB8FFFFFF, 1);
         }
         v.text(c, head, hh * 0.1f, y0, hh * 0.115f, 0xFFFFFFFF, 2, Paint.Align.LEFT, left - hh * 0.18f);

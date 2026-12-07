@@ -10,8 +10,8 @@ import java.util.Set;
 
 /** Все настройки лаунчера в одном месте. */
 public class Prefs {
-    public static final String[] THEME_NAMES = {"Пурпур", "Океан", "Изумруд", "Графит", "Закат", "Индиго", "Бордо", "Бирюза"};
-    public static final int[] THEME_COLORS = {0xFF9B2F7D, 0xFF2F6FB0, 0xFF2E9B6B, 0xFF6B6B6B, 0xFFC4572F, 0xFF4F46C8, 0xFF9C2A3A, 0xFF1F9AA8};
+    public static final String[] THEME_NAMES = {"Пурпур", "Океан", "Изумруд", "Графит", "Закат", "Индиго", "Бордо", "Бирюза", "Чёрный"};
+    public static final int[] THEME_COLORS = {0xFF9B2F7D, 0xFF2F6FB0, 0xFF2E9B6B, 0xFF6B6B6B, 0xFFC4572F, 0xFF4F46C8, 0xFF9C2A3A, 0xFF1F9AA8, 0xFF282828};
 
     private final SharedPreferences sp;
     private final Context ctx;
@@ -264,8 +264,16 @@ public class Prefs {
     }
 
     /** Избранные приложения («Все приложения» показывает их первыми): пакеты в порядке пользователя. */
-    public List<String> favs() { return split(sp.getString("favs", "")); }
-    public void setFavs(List<String> l) { sp.edit().putString("favs", join(l)).apply(); }
+    public List<String> favs() {
+        List<String> l = split(sp.getString("favs", ""));
+        l.removeAll(menuHidden());
+        return l;
+    }
+    public void setFavs(List<String> l) {
+        List<String> visible = new ArrayList<>(l);
+        visible.removeAll(menuHidden());
+        sp.edit().putString("favs", join(visible)).apply();
+    }
 
     public String vpnPkg() { return sp.getString("vpnPkg", ""); }
     public void setVpnPkg(String v) { sp.edit().putString("vpnPkg", v).apply(); }
@@ -351,6 +359,8 @@ public class Prefs {
     public boolean showVpnBtn() { return sp.getBoolean("showVpn", true); }
     public void setShowVpnBtn(boolean v) { sp.edit().putBoolean("showVpn", v).apply(); }
     public boolean showNetBtn() { return sp.getBoolean("showNet", true); }
+    public boolean showBluetoothBtn() { return sp.getBoolean("showBluetooth", true); }
+    public void setShowBluetoothBtn(boolean v) { sp.edit().putBoolean("showBluetooth", v).apply(); }
     public void setShowNetBtn(boolean v) { sp.edit().putBoolean("showNet", v).apply(); }
     public boolean showGearBtn() { return sp.getBoolean("showGear", true); }
     public void setShowGearBtn(boolean v) { sp.edit().putBoolean("showGear", v).apply(); }
@@ -382,8 +392,18 @@ public class Prefs {
     }
     public void setHidden(Set<String> s) { sp.edit().putString("hidden", join(s)).apply(); }
 
+    public Set<String> menuHidden() { return new HashSet<>(split(sp.getString("menuHidden", ""))); }
+    public void setMenuHidden(Set<String> s) {
+        List<String> top = favs();
+        top.removeAll(s);
+        sp.edit().putString("menuHidden", join(s)).putString("favs", join(top)).apply();
+    }
+
     public List<String> order() { return split(sp.getString("order", "")); }
     public void setOrder(List<String> l) { sp.edit().putString("order", join(l)).apply(); }
+
+    List<String> buttonOrder(boolean top) { return split(sp.getString(top ? "topOrder" : "panelOrder", "")); }
+    void setButtonOrder(boolean top, List<String> order) { sp.edit().putString(top ? "topOrder" : "panelOrder", join(order)).apply(); }
 
     // ---- провайдер погоды ----
     public static final String[] W_NAMES = {"MET Norway", "7Timer!", "DWD (Brightsky)"};
