@@ -4,8 +4,6 @@
 
 Легкий лаунчер для Android TV у стилі tvOS: «матове скло», плитки застосунків, погода, швидкі налаштування. Без AndroidX, важить трохи більше 200 КБ.
 
-**Актуальна версія вихідного коду: 1.9.** Мови інтерфейсу: російська, англійська та українська.
-
 <img width="1920" height="1080" alt="photo_1_2026-11-20_23-49-09" src="https://github.com/user-attachments/assets/bdc50171-cd1f-4d2b-9eb2-0d3adc442961" />
 <img width="1920" height="1080" alt="photo_2_2026-11-20_23-49-10" src="https://github.com/user-attachments/assets/55f39c73-cec2-42e0-9300-83f936d00d95" />
 
