@@ -483,6 +483,7 @@ public class MainActivity extends Activity {
         if (L.version != langV || screenChanged() || fsBuilt != UI.fs || tkBuilt != prefs.titleK() || shapeBuilt != prefs.tileShape() || ck != prefs.clockK()) { recreate(); return; }      // сменили язык, размер шрифта, форму плиток или разрешение — экран строится заново
         resumed = true;
         onScreen = this;
+        bg.setHomeResumed(saver.covering == null);
         if (saver != null && hasWindowFocus()) saver.arm();
         h.removeCallbacks(forgetReturn);        // стол снова на экране: запомненное приложение скоро забывается
         if (returnPkg != null) h.postDelayed(forgetReturn, FORGET_MS);
@@ -504,7 +505,6 @@ public class MainActivity extends Activity {
             return;
         }
         applyBackground();
-        bg.setHomeResumed(saver.covering == null);
         bg.syncLook();
         h.removeCallbacks(tick);        // onPause останавливает часы, а onStart после короткой паузы не вызывается — запускаем их здесь
         h.post(tick);
